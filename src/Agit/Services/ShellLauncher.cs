@@ -22,7 +22,9 @@ public sealed class ShellLauncher
         }
         else if (OperatingSystem.IsMacOS())
         {
-            Process.Start("open", directoryPath);
+            var psi = new ProcessStartInfo { FileName = "open", UseShellExecute = false };
+            psi.ArgumentList.Add(directoryPath);
+            Process.Start(psi);
         }
         else
         {
@@ -65,7 +67,11 @@ public sealed class ShellLauncher
         }
         else if (OperatingSystem.IsMacOS())
         {
-            Process.Start("open", $"-a Terminal \"{directoryPath}\"");
+            var psi = new ProcessStartInfo { FileName = "open", UseShellExecute = false };
+            psi.ArgumentList.Add("-a");
+            psi.ArgumentList.Add("Terminal");
+            psi.ArgumentList.Add(directoryPath);
+            Process.Start(psi);
         }
         else
         {
@@ -87,6 +93,35 @@ public sealed class ShellLauncher
 
         try
         {
+            if (OperatingSystem.IsMacOS())
+            {
+                try
+                {
+                    var codePsi = new ProcessStartInfo
+                    {
+                        FileName = "code",
+                        UseShellExecute = false,
+                        CreateNoWindow = true
+                    };
+                    codePsi.ArgumentList.Add(directoryPath);
+                    Process.Start(codePsi);
+                    return;
+                }
+                catch
+                {
+                    var openPsi = new ProcessStartInfo
+                    {
+                        FileName = "open",
+                        UseShellExecute = false
+                    };
+                    openPsi.ArgumentList.Add("-a");
+                    openPsi.ArgumentList.Add("Visual Studio Code");
+                    openPsi.ArgumentList.Add(directoryPath);
+                    Process.Start(openPsi);
+                    return;
+                }
+            }
+
             Process.Start(new ProcessStartInfo
             {
                 FileName = OperatingSystem.IsWindows() ? "cmd.exe" : "code",

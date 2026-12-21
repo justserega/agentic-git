@@ -22,8 +22,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private CancellationTokenSource? _commitsCts;
     private CancellationTokenSource? _commitFilesCts;
     private CancellationTokenSource? _diffCts;
+    private bool _disposed;
     private List<WorktreeItemViewModel> _allLoadedWorktrees = [];
     private List<LocalBranchItemViewModel> _allLoadedBranches = [];
+    private readonly HashSet<string> _collapsedBranchFolders = new(StringComparer.Ordinal);
+    private bool _branchTreeWasSearchExpanded;
     private bool _suppressSelectionReload;
     private bool _suppressWorktreeSelectionSideEffects;
     private bool _suppressBranchSelectionSideEffects;
@@ -61,6 +64,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     [NotifyPropertyChangedFor(nameof(SelectedLocalBranchPushLabel))]
     [NotifyPropertyChangedFor(nameof(HighlightPushButton))]
     private IReadOnlyList<CommitItemViewModel> _commits = [];
+
+    [ObservableProperty]
+    private IReadOnlyList<LocalBranchTreeNodeViewModel> _localBranchTree = [];
+
+    [ObservableProperty]
+    private LocalBranchTreeNodeViewModel? _selectedLocalBranchTreeNode;
 
     [ObservableProperty]
     private IReadOnlyList<ChangedFileTreeNodeViewModel> _activeChangedFileTree = [];
@@ -453,6 +462,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             repo.IsSelected = ReferenceEquals(repo, value);
         }
 
+        _collapsedBranchFolders.Clear();
+        _branchTreeWasSearchExpanded = false;
+
         SaveState();
 
         if (!_suppressSelectionReload && value is not null)
@@ -496,6 +508,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             try
             {
                 SelectedLocalBranch = null;
+                SelectedLocalBranchTreeNode = null;
             }
             finally
             {
@@ -538,6 +551,19 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         else if (SelectedWorktree is null)
         {
             ClearCommitAndDiffState();
+        }
+    }
+
+    partial void OnSelectedLocalBranchTreeNodeChanged(LocalBranchTreeNodeViewModel? value)
+    {
+        if (_suppressBranchSelectionSideEffects)
+        {
+            return;
+        }
+
+        if (value?.Branch is not null)
+        {
+            SelectedLocalBranch = value.Branch;
         }
     }
 
@@ -942,8 +968,14 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             _allLoadedBranches.Clear();
             FilteredWorktrees.Clear();
             FilteredLocalBranches.Clear();
+            LocalBranchTree = [];
             SelectedWorktree = null;
             SelectedLocalBranch = null;
+            SelectedLocalBranchTreeNode = null;
+            _collapsedBranchFolders.Clear();
+            _branchTreeWasSearchExpanded = false;
+            OnPropertyChanged(nameof(HasFilteredWorktrees));
+            OnPropertyChanged(nameof(HasFilteredLocalBranches));
             ClearCommitAndDiffState();
             UpdateCounters();
         }
@@ -1672,8 +1704,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     private async Task RefreshWorktreesAsync(bool silent = false)
     {
-        _refreshCts?.Cancel();
-        _refreshCts?.Dispose();
+        if (_disposed)
+        {
+            return;
+        }
+
+        CancelAndDispose(ref _refreshCts);
         _refreshCts = new CancellationTokenSource();
         var ct = _refreshCts.Token;
 
@@ -1684,8 +1720,14 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             _allLoadedBranches.Clear();
             FilteredWorktrees.Clear();
             FilteredLocalBranches.Clear();
+            LocalBranchTree = [];
             SelectedWorktree = null;
             SelectedLocalBranch = null;
+            SelectedLocalBranchTreeNode = null;
+            _collapsedBranchFolders.Clear();
+            _branchTreeWasSearchExpanded = false;
+            OnPropertyChanged(nameof(HasFilteredWorktrees));
+            OnPropertyChanged(nameof(HasFilteredLocalBranches));
             ClearCommitAndDiffState();
             UpdateCounters();
             return;
@@ -1817,8 +1859,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
         var worktreesUnchanged = AreWorktreeListsEquivalent(FilteredWorktrees, nextWorktrees);
         var branchesUnchanged = AreBranchListsEquivalent(FilteredLocalBranches, nextBranches);
+        var isSearching = !string.IsNullOrWhiteSpace(query);
+        var branchTreeNeedsRebuild = !branchesUnchanged || isSearching != _branchTreeWasSearchExpanded;
 
-        if (silent && worktreesUnchanged && branchesUnchanged)
+        if (silent && worktreesUnchanged && !branchTreeNeedsRebuild)
         {
             if (SelectedWorktree is not null && SelectedCommit?.IsUncommitted == true && SelectedChangedFile is not null)
             {
@@ -1845,15 +1889,30 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 OnPropertyChanged(nameof(HasFilteredWorktrees));
             }
 
-            if (!branchesUnchanged)
+            if (branchTreeNeedsRebuild)
             {
-                FilteredLocalBranches.Clear();
-                foreach (var item in nextBranches)
+                if (!_branchTreeWasSearchExpanded && LocalBranchTree.Count > 0)
                 {
-                    FilteredLocalBranches.Add(item);
+                    _collapsedBranchFolders.Clear();
+                    LocalBranchTreeNodeViewModel.CollectCollapsedFolders(LocalBranchTree, _collapsedBranchFolders);
                 }
 
-                OnPropertyChanged(nameof(HasFilteredLocalBranches));
+                if (!branchesUnchanged)
+                {
+                    FilteredLocalBranches.Clear();
+                    foreach (var item in nextBranches)
+                    {
+                        FilteredLocalBranches.Add(item);
+                    }
+
+                    OnPropertyChanged(nameof(HasFilteredLocalBranches));
+                }
+
+                LocalBranchTree = LocalBranchTreeNodeViewModel.BuildTree(
+                    FilteredLocalBranches,
+                    collapsedFolderPaths: _collapsedBranchFolders,
+                    expandAll: isSearching);
+                _branchTreeWasSearchExpanded = isSearching;
             }
 
             // Preserve whichever kind was selected (local branch vs worktree).
@@ -1886,6 +1945,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                     SelectedLocalBranch = FilteredLocalBranches[0];
                 }
             }
+
+            SelectedLocalBranchTreeNode = SelectedLocalBranch is not null
+                ? LocalBranchTreeNodeViewModel.FindBranchNode(LocalBranchTree, SelectedLocalBranch.Name)
+                : null;
         }
         finally
         {
@@ -1911,8 +1974,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         string? preserveCommitKey = null,
         string? preserveFilePath = null)
     {
-        _commitsCts?.Cancel();
-        _commitsCts?.Dispose();
+        if (_disposed)
+        {
+            return;
+        }
+
+        CancelAndDispose(ref _commitsCts);
         _commitsCts = new CancellationTokenSource();
         var ct = _commitsCts.Token;
 
@@ -1964,6 +2031,34 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 ? worktree.BranchName
                 : localBranch?.Name;
 
+            var localBranchNames = new HashSet<string>(StringComparer.Ordinal);
+            var trackedUpstreamBranches = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var b in _allLoadedBranches)
+            {
+                if (!string.IsNullOrWhiteSpace(b.Name))
+                {
+                    localBranchNames.Add(b.Name);
+                }
+
+                if (!string.IsNullOrWhiteSpace(b.UpstreamBranch))
+                {
+                    trackedUpstreamBranches.Add(b.UpstreamBranch);
+                }
+            }
+
+            foreach (var wt in _allLoadedWorktrees)
+            {
+                if (!wt.IsDetached && !wt.IsBare && !string.IsNullOrWhiteSpace(wt.BranchName))
+                {
+                    localBranchNames.Add(wt.BranchName);
+                }
+
+                if (!string.IsNullOrWhiteSpace(wt.UpstreamBranch))
+                {
+                    trackedUpstreamBranches.Add(wt.UpstreamBranch);
+                }
+            }
+
             var (nextIncomingCommits, nextCommits) = await Task.Run(() =>
             {
                 var incomingGraph = CommitGraphBuilder.Build(incomingEntries);
@@ -1974,7 +2069,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                         incomingEntries[i],
                         incomingGraph[i],
                         activeBranchName: activeBranchName,
-                        activeUpstreamBranch: upstreamRef));
+                        activeUpstreamBranch: upstreamRef,
+                        localBranchNames: localBranchNames,
+                        trackedUpstreamBranches: trackedUpstreamBranches));
                 }
 
                 var localEntries = new List<CommitEntry>(logEntries.Count + 1);
@@ -1995,7 +2092,15 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                         && headSha is not null
                         && string.Equals(entry.FullSha, headSha, StringComparison.Ordinal);
                     var isOutgoing = !entry.IsUncommitted && outgoingShas.Contains(entry.FullSha);
-                    localList.Add(new CommitItemViewModel(entry, localGraph[i], isBranchHead, activeBranchName, upstreamRef, isOutgoing));
+                    localList.Add(new CommitItemViewModel(
+                        entry,
+                        localGraph[i],
+                        isBranchHead,
+                        activeBranchName,
+                        upstreamRef,
+                        isOutgoing,
+                        localBranchNames,
+                        trackedUpstreamBranches));
                 }
 
                 return ((IReadOnlyList<CommitItemViewModel>)incomingList, (IReadOnlyList<CommitItemViewModel>)localList);
@@ -2073,8 +2178,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         bool silent,
         string? preserveFilePath = null)
     {
-        _commitFilesCts?.Cancel();
-        _commitFilesCts?.Dispose();
+        if (_disposed)
+        {
+            return;
+        }
+
+        CancelAndDispose(ref _commitFilesCts);
         _commitFilesCts = new CancellationTokenSource();
         var ct = _commitFilesCts.Token;
 
@@ -2204,8 +2313,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     private async Task LoadDiffForSelectedFileAsync(ChangedFileViewModel? file, bool silent = false)
     {
-        _diffCts?.Cancel();
-        _diffCts?.Dispose();
+        if (_disposed)
+        {
+            return;
+        }
+
+        CancelAndDispose(ref _diffCts);
         _diffCts = new CancellationTokenSource();
         var ct = _diffCts.Token;
 
@@ -2276,9 +2389,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     private void ClearCommitAndDiffState()
     {
-        _commitsCts?.Cancel();
-        _commitFilesCts?.Cancel();
-        _diffCts?.Cancel();
+        CancelAndDispose(ref _commitsCts);
+        CancelAndDispose(ref _commitFilesCts);
+        CancelAndDispose(ref _diffCts);
 
         _suppressCommitSelectionSideEffects = true;
         _suppressFileSelectionSideEffects = true;
@@ -2478,15 +2591,42 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     public void Dispose()
     {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
         _autoRefreshTimer.Stop();
         _autoFetchTimer.Stop();
-        _refreshCts?.Cancel();
-        _refreshCts?.Dispose();
-        _commitsCts?.Cancel();
-        _commitsCts?.Dispose();
-        _commitFilesCts?.Cancel();
-        _commitFilesCts?.Dispose();
-        _diffCts?.Cancel();
-        _diffCts?.Dispose();
+        CancelAndDispose(ref _refreshCts);
+        CancelAndDispose(ref _commitsCts);
+        CancelAndDispose(ref _commitFilesCts);
+        CancelAndDispose(ref _diffCts);
+    }
+
+    private static void CancelAndDispose(ref CancellationTokenSource? cts)
+    {
+        var current = Interlocked.Exchange(ref cts, null);
+        if (current is null)
+        {
+            return;
+        }
+
+        try
+        {
+            current.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+
+        try
+        {
+            current.Dispose();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
     }
 }

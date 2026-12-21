@@ -1,7 +1,9 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
+using Agit.Services;
 using Agit.ViewModels;
 
 namespace Agit.Views;
@@ -11,11 +13,27 @@ public sealed partial class CommitDetailsWindow : Window
     public CommitDetailsWindow()
     {
         InitializeComponent();
+
+        if (OperatingSystem.IsMacOS())
+        {
+            WindowDecorations = WindowDecorations.Full;
+            ExtendClientAreaToDecorationsHint = true;
+            ExtendClientAreaTitleBarHeightHint = 44;
+            TitleBarHost.Height = 44;
+            CloseCaptionButton.IsVisible = false;
+            TitleBarHost.Padding = new Thickness(88, 0, 14, 0);
+        }
+
         Opened += OnWindowOpened;
     }
 
     private async void OnWindowOpened(object? sender, EventArgs e)
     {
+        if (OperatingSystem.IsMacOS())
+        {
+            MacWindowChrome.ApplyUnifiedToolbar(this);
+        }
+
         if (DataContext is not CommitDetailsViewModel vm)
         {
             return;

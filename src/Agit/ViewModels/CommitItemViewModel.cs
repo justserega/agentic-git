@@ -89,7 +89,9 @@ public sealed class CommitItemViewModel
         bool isBranchHead = false,
         string? activeBranchName = null,
         string? activeUpstreamBranch = null,
-        bool isOutgoing = false)
+        bool isOutgoing = false,
+        IReadOnlySet<string>? localBranchNames = null,
+        IReadOnlySet<string>? trackedUpstreamBranches = null)
     {
         Model = model;
         GraphRow = graphRow;
@@ -97,6 +99,12 @@ public sealed class CommitItemViewModel
         IsOutgoing = !model.IsUncommitted && !model.IsIncoming && isOutgoing;
 
         Decorations = model.Decorations
+            .Where(d => ShouldDisplayDecoration(
+                d,
+                activeBranchName,
+                activeUpstreamBranch,
+                localBranchNames,
+                trackedUpstreamBranches))
             .Select(d =>
             {
                 var isActiveBranch = !string.IsNullOrWhiteSpace(activeBranchName)
@@ -115,6 +123,53 @@ public sealed class CommitItemViewModel
         IsRemoteTip = !model.IsUncommitted
             && !model.IsIncoming
             && Decorations.Any(d => d.IsActiveUpstream);
+    }
+
+    private static bool ShouldDisplayDecoration(
+        CommitDecoration decoration,
+        string? activeBranchName,
+        string? activeUpstreamBranch,
+        IReadOnlySet<string>? localBranchNames,
+        IReadOnlySet<string>? trackedUpstreamBranches)
+    {
+        if (decoration.Kind != CommitDecorationKind.RemoteBranch)
+        {
+            return true;
+        }
+
+        if (localBranchNames is null && trackedUpstreamBranches is null)
+        {
+            return true;
+        }
+
+        if (!string.IsNullOrWhiteSpace(activeUpstreamBranch)
+            && string.Equals(decoration.Label, activeUpstreamBranch, StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        if (trackedUpstreamBranches is not null && trackedUpstreamBranches.Contains(decoration.Label))
+        {
+            return true;
+        }
+
+        var slashIdx = decoration.Label.IndexOf('/');
+        if (slashIdx > 0 && slashIdx < decoration.Label.Length - 1)
+        {
+            var shortName = decoration.Label[(slashIdx + 1)..];
+            if (!string.IsNullOrWhiteSpace(activeBranchName)
+                && string.Equals(shortName, activeBranchName, StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            if (localBranchNames is not null && localBranchNames.Contains(shortName))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public static CommitEntry CreateUncommittedEntry(WorktreeItemViewModel worktree)

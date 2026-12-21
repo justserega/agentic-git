@@ -531,7 +531,8 @@ public sealed class GitWorktreeParserTests
             var checkoutRes = await service.CheckoutBranchInWorktreeAsync(wt1, "feat/demo");
             Assert.True(checkoutRes.IsSuccess, checkoutRes.CombinedError);
             var wtsAfterCheckout = await service.GetWorktreesAsync(mainRepo);
-            var wt1Info = Assert.Single(wtsAfterCheckout, w => w.Path.Equals(wt1, StringComparison.OrdinalIgnoreCase));
+            var wt1Canonical = Path.GetFullPath((await runner.RunAsync(wt1, ["rev-parse", "--show-toplevel"])).StandardOutput.Trim());
+            var wt1Info = Assert.Single(wtsAfterCheckout, w => w.Path.Equals(wt1Canonical, StringComparison.OrdinalIgnoreCase));
             Assert.Equal("feat/demo", wt1Info.BranchName);
 
             // 2. Merge feat/demo into mainRepo

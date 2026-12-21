@@ -26,9 +26,12 @@ internal sealed class Program
             return;
         }
 
-        _activateEvent = new EventWaitHandle(initialState: false, EventResetMode.AutoReset, ActivateEventName);
-        _listenerCts = new CancellationTokenSource();
-        StartActivationListener(_activateEvent, _listenerCts.Token);
+        if (OperatingSystem.IsWindows())
+        {
+            _activateEvent = new EventWaitHandle(initialState: false, EventResetMode.AutoReset, ActivateEventName);
+            _listenerCts = new CancellationTokenSource();
+            StartActivationListener(_activateEvent, _listenerCts.Token);
+        }
 
         try
         {
@@ -47,10 +50,14 @@ internal sealed class Program
 
     internal static void ShutdownSingleInstanceHandles()
     {
+        var listenerCts = Interlocked.Exchange(ref _listenerCts, null);
+        var activateEvent = Interlocked.Exchange(ref _activateEvent, null);
+        var instanceMutex = Interlocked.Exchange(ref _instanceMutex, null);
+
         try
         {
-            _listenerCts?.Cancel();
-            _activateEvent?.Set();
+            listenerCts?.Cancel();
+            activateEvent?.Set();
         }
         catch
         {
@@ -59,8 +66,7 @@ internal sealed class Program
 
         try
         {
-            _activateEvent?.Dispose();
-            _activateEvent = null;
+            listenerCts?.Dispose();
         }
         catch
         {
@@ -68,9 +74,23 @@ internal sealed class Program
 
         try
         {
-            _instanceMutex?.ReleaseMutex();
-            _instanceMutex?.Dispose();
-            _instanceMutex = null;
+            activateEvent?.Dispose();
+        }
+        catch
+        {
+        }
+
+        try
+        {
+            instanceMutex?.ReleaseMutex();
+        }
+        catch
+        {
+        }
+
+        try
+        {
+            instanceMutex?.Dispose();
         }
         catch
         {

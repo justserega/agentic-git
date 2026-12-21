@@ -318,7 +318,45 @@
       </Setter>
     </Style>
 
-    <!-- Changed Files TreeView -->
+    <!-- Compact TreeView (Changed Files & Local Branches: tight indent, no empty chevron gutter on leaf items) -->
+    <Style Selector="ToggleButton.tree-chevron">
+      <Setter Property="Width" Value="16" />
+      <Setter Property="Height" Value="16" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Background="Transparent"
+                  Width="{TemplateBinding Width}"
+                  Height="{TemplateBinding Height}">
+            <Path x:Name="ChevronPath"
+                  Data="M 1 1 L 5 5 L 1 9"
+                  Stroke="{DynamicResource MutedTextBrush}"
+                  StrokeThickness="1.4"
+                  StrokeLineCap="Round"
+                  StrokeJoin="Round"
+                  HorizontalAlignment="Center"
+                  VerticalAlignment="Center"
+                  RenderTransformOrigin="50%,50%">
+              <Path.RenderTransform>
+                <RotateTransform Angle="0" />
+              </Path.RenderTransform>
+            </Path>
+          </Border>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+
+    <Style Selector="ToggleButton.tree-chevron:checked /template/ Path#ChevronPath">
+      <Setter Property="RenderTransform" Value="rotate(90deg)" />
+    </Style>
+
+    <Style Selector="ToggleButton.tree-chevron:pointerover /template/ Path#ChevronPath">
+      <Setter Property="Stroke" Value="{DynamicResource PrimaryTextBrush}" />
+    </Style>
+
     <Style Selector="TreeView.file-tree">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
@@ -326,13 +364,88 @@
     </Style>
 
     <Style Selector="TreeView.file-tree TreeViewItem">
-      <Setter Property="MinHeight" Value="26" />
+      <Setter Property="MinHeight" Value="24" />
       <Setter Property="Padding" Value="0" />
+      <Setter Property="Margin" Value="0,0,0,1" />
+      <Setter Property="Background" Value="Transparent" />
       <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <StackPanel>
+            <Border Name="PART_LayoutRoot"
+                    Background="{TemplateBinding Background}"
+                    CornerRadius="5"
+                    MinHeight="{TemplateBinding MinHeight}"
+                    Padding="4,1,2,1">
+              <Grid ColumnDefinitions="Auto,*">
+                <ToggleButton Name="PART_ExpandCollapseChevron"
+                              Grid.Column="0"
+                              Classes="tree-chevron"
+                              Focusable="False"
+                              IsChecked="{TemplateBinding IsExpanded, Mode=TwoWay}"
+                              VerticalAlignment="Center"
+                              Margin="0,0,2,0" />
+                <ContentPresenter Name="PART_HeaderPresenter"
+                                  Grid.Column="1"
+                                  Content="{TemplateBinding Header}"
+                                  ContentTemplate="{TemplateBinding HeaderTemplate}"
+                                  HorizontalAlignment="Stretch"
+                                  VerticalAlignment="Center"
+                                  Padding="2,0,0,0" />
+              </Grid>
+            </Border>
+            <ItemsPresenter Name="PART_ItemsPresenter"
+                            IsVisible="{TemplateBinding IsExpanded}"
+                            ItemsPanel="{TemplateBinding ItemsPanel}"
+                            Margin="12,0,0,0" />
+          </StackPanel>
+        </ControlTemplate>
+      </Setter>
     </Style>
 
-    <Style Selector="TreeView.file-tree TreeViewItem /template/ ContentPresenter#PART_HeaderPresenter">
-      <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Style Selector="TreeView.file-tree TreeViewItem:empty /template/ ToggleButton#PART_ExpandCollapseChevron">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+
+    <Style Selector="TreeView.file-tree TreeViewItem /template/ Border#PART_LayoutRoot:pointerover">
+      <Setter Property="Background" Value="{DynamicResource TableRowHoverBgBrush}" />
+    </Style>
+
+    <Style Selector="TreeView.file-tree TreeViewItem:selected /template/ Border#PART_LayoutRoot">
+      <Setter Property="Background" Value="{DynamicResource TableRowSelectedBgBrush}" />
+    </Style>
+
+    <!-- Thin 1px Hairline Splitters with 5px Hit Area -->
+    <Style Selector="GridSplitter.thin-h">
+      <Setter Property="Height" Value="5" />
+      <Setter Property="Margin" Value="0,-2,0,-2" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="ZIndex" Value="10" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Background="Transparent">
+            <Border Height="1"
+                    VerticalAlignment="Center"
+                    Background="{DynamicResource SubtleBorderBrush}" />
+          </Border>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+
+    <Style Selector="GridSplitter.thin-v">
+      <Setter Property="Width" Value="5" />
+      <Setter Property="Margin" Value="-2,0,-2,0" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="ZIndex" Value="10" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Background="Transparent">
+            <Border Width="1"
+                    HorizontalAlignment="Center"
+                    Background="{DynamicResource SubtleBorderBrush}" />
+          </Border>
+        </ControlTemplate>
+      </Setter>
     </Style>
 
     <!-- Custom Window Caption Buttons -->

@@ -9,6 +9,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.VisualTree;
+using Agit.Services;
 using Agit.ViewModels;
 
 namespace Agit.Views;
@@ -21,8 +22,25 @@ public sealed partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+
+        if (OperatingSystem.IsMacOS())
+        {
+            WindowDecorations = WindowDecorations.Full;
+            ExtendClientAreaToDecorationsHint = true;
+            ExtendClientAreaTitleBarHeightHint = 46;
+            TitleBarHost.Height = 46;
+            WindowCaptionButtons.IsVisible = false;
+            UpdateMacTitleBarPadding();
+        }
+
         Opened += OnWindowOpened;
         PropertyChanged += OnWindowPropertyChanged;
+    }
+
+    private void UpdateMacTitleBarPadding()
+    {
+        var leftPadding = WindowState == WindowState.FullScreen ? 12 : 88;
+        TitleBarHost.Padding = new Thickness(leftPadding, 0, 12, 0);
     }
 
     private void OnWindowPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
@@ -36,6 +54,12 @@ public sealed partial class MainWindow : Window
 
             MaximizeRestoreButton.Content = isMaximized ? "❐" : "☐";
             ToolTip.SetTip(MaximizeRestoreButton, isMaximized ? "Restore" : "Maximize");
+
+            if (OperatingSystem.IsMacOS())
+            {
+                MacWindowChrome.ApplyUnifiedToolbar(this);
+                UpdateMacTitleBarPadding();
+            }
         }
     }
 
@@ -103,6 +127,11 @@ public sealed partial class MainWindow : Window
 
     private async void OnWindowOpened(object? sender, EventArgs e)
     {
+        if (OperatingSystem.IsMacOS())
+        {
+            MacWindowChrome.ApplyUnifiedToolbar(this);
+        }
+
         if (_initialized || DataContext is not MainWindowViewModel vm)
         {
             return;
@@ -200,10 +229,20 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    private void OnLocalBranchTreeDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        var treeViewItem = (e.Source as Visual)?.FindAncestorOfType<TreeViewItem>(includeSelf: true);
+        if (treeViewItem?.DataContext is LocalBranchTreeNodeViewModel { IsFolder: true } folder)
+        {
+            folder.IsExpanded = !folder.IsExpanded;
+            e.Handled = true;
+        }
+    }
+
     private void OnLocalBranchContextRequested(object? sender, ContextRequestedEventArgs e)
     {
-        var listBoxItem = (e.Source as Visual)?.FindAncestorOfType<ListBoxItem>(includeSelf: true);
-        if (listBoxItem?.DataContext is not LocalBranchItemViewModel branch ||
+        var treeViewItem = (e.Source as Visual)?.FindAncestorOfType<TreeViewItem>(includeSelf: true);
+        if (treeViewItem?.DataContext is not LocalBranchTreeNodeViewModel { Branch: { } branch } ||
             DataContext is not MainWindowViewModel vm)
         {
             return;
@@ -213,7 +252,7 @@ public sealed partial class MainWindow : Window
 
         var menu = new ContextMenu
         {
-            Placement = e.TryGetPosition(listBoxItem, out _)
+            Placement = e.TryGetPosition(treeViewItem, out _)
                 ? PlacementMode.Pointer
                 : PlacementMode.BottomEdgeAlignedLeft
         };
@@ -308,7 +347,7 @@ public sealed partial class MainWindow : Window
 
         _localBranchContextMenu = menu;
         e.Handled = true;
-        menu.Open(listBoxItem);
+        menu.Open(treeViewItem);
     }
 
     private StackPanel BuildWorktreeMenuHeader(WorktreeItemViewModel wt, string? statusSuffix)
