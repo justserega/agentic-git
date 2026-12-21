@@ -97,7 +97,6 @@
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
             <TextBox Grid.Column="0"
                      Text="{Binding TargetPath, Mode=TwoWay}"
-                     Classes="mono"
                      FontSize="12"
                      IsEnabled="{Binding !IsSubmitting}"
                      KeyDown="OnTargetPathKeyDown" />

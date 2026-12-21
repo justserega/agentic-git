@@ -86,6 +86,25 @@
                   IsChecked="{Binding IsCheckboxChecked, Mode=TwoWay}"
                   IsEnabled="{Binding !IsSubmitting}" />
 
+        <Border IsVisible="{Binding HasCommandPreview}"
+                Background="{DynamicResource CodeHeaderBgBrush}"
+                BorderBrush="{DynamicResource SubtleBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="5"
+                Padding="9,5">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <TextBlock Classes="mono"
+                       Text="$"
+                       FontSize="11.5"
+                       FontWeight="Bold"
+                       Foreground="{DynamicResource MutedTextBrush}" />
+            <SelectableTextBlock Classes="mono"
+                                 Text="{Binding CommandPreview}"
+                                 FontSize="11.5"
+                                 Foreground="{DynamicResource AccentPillFgBrush}" />
+          </StackPanel>
+        </Border>
+
         <!-- Error Banner inside modal -->
         <Border IsVisible="{Binding HasError}"
                 Background="{DynamicResource ErrorBannerBgBrush}"

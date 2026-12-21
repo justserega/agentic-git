@@ -8,7 +8,8 @@ public sealed record PersistedAppState(
     string? LastSelectedRepositoryPath,
     bool AutoRefreshEnabled,
     bool IsDarkTheme,
-    int SchemaVersion = 2);
+    int SchemaVersion = 2,
+    bool PullUseRebase = false);
 
 public sealed class RepositoryStore
 {

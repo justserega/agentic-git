@@ -8,6 +8,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Agit.Services;
 using Agit.ViewModels;
@@ -31,10 +32,97 @@ public sealed partial class MainWindow : Window
             TitleBarHost.Height = 46;
             WindowCaptionButtons.IsVisible = false;
             UpdateMacTitleBarPadding();
+            CommitSearchTextBox.PlaceholderText = "Search commits (⌘F)...";
         }
 
         Opened += OnWindowOpened;
         PropertyChanged += OnWindowPropertyChanged;
+        KeyDown += OnWindowKeyDown;
+    }
+
+    private void OnWindowKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (OperatingSystem.IsMacOS()
+            && e.Key == Key.F
+            && e.KeyModifiers.HasFlag(KeyModifiers.Meta)
+            && DataContext is MainWindowViewModel vm
+            && vm.HasActiveInspector)
+        {
+            FocusCommitSearchBox();
+            e.Handled = true;
+        }
+    }
+
+    private void FocusCommitSearchBox()
+    {
+        CommitSearchTextBox.Focus();
+        CommitSearchTextBox.SelectAll();
+    }
+
+    private void OnCommitSearchKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (DataContext is not MainWindowViewModel vm)
+        {
+            return;
+        }
+
+        if (e.Key == Key.Escape)
+        {
+            if (vm.IsCommitSearchActive)
+            {
+                vm.ClearCommitSearchCommand.Execute(null);
+            }
+
+            if (CommitsListBox.IsVisible)
+            {
+                CommitsListBox.Focus();
+            }
+
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Enter)
+        {
+            if (vm.IsCommitSearchActive)
+            {
+                vm.ExecuteCommitSearchImmediately();
+            }
+
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Down && (vm.HasCommits || vm.HasIncomingCommits))
+        {
+            if (vm.HasCommits)
+            {
+                if (vm.SelectedCommit is null)
+                {
+                    vm.SelectedCommit = vm.Commits[0];
+                }
+
+                CommitsListBox.Focus();
+            }
+            else if (vm.HasIncomingCommits)
+            {
+                if (vm.SelectedIncomingCommit is null)
+                {
+                    vm.SelectedIncomingCommit = vm.IncomingCommits[0];
+                }
+
+                UpcomingCommitsListBox.Focus();
+            }
+
+            e.Handled = true;
+        }
+    }
+
+    private void OnCommitsListBoxKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape
+            && DataContext is MainWindowViewModel vm
+            && vm.IsCommitSearchActive)
+        {
+            vm.ClearCommitSearchCommand.Execute(null);
+            e.Handled = true;
+        }
     }
 
     private void UpdateMacTitleBarPadding()
@@ -188,6 +276,23 @@ public sealed partial class MainWindow : Window
             return await dialog.ShowDialog<bool>(this);
         };
 
+        vm.RequestFocusCommitSearch = FocusCommitSearchBox;
+
+        vm.RequestScrollSelectedCommitIntoView = () =>
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (vm.SelectedIncomingCommit is not null && UpcomingCommitsListBox.IsVisible)
+                {
+                    UpcomingCommitsListBox.ScrollIntoView(vm.SelectedIncomingCommit);
+                }
+                else if (vm.SelectedCommit is not null && CommitsListBox.IsVisible)
+                {
+                    CommitsListBox.ScrollIntoView(vm.SelectedCommit);
+                }
+            }, DispatcherPriority.Background);
+        };
+
         await vm.InitializeAsync();
     }
 
@@ -261,7 +366,7 @@ public sealed partial class MainWindow : Window
             .Where(w => !w.IsBare && w.DirectoryExists)
             .ToList();
 
-        // 1. Checkout > [worktrees]
+        // 1. Checkout > [worktrees] + New Worktree...
         var checkoutMenu = new MenuItem { Header = "Checkout" };
         if (worktrees.Count == 0)
         {
@@ -295,6 +400,27 @@ public sealed partial class MainWindow : Window
                 checkoutMenu.Items.Add(item);
             }
         }
+
+        checkoutMenu.Items.Add(new Separator());
+
+        var newWorktreeItem = new MenuItem
+        {
+            Header = "+ New Worktree...",
+            FontWeight = FontWeight.SemiBold,
+            IsEnabled = branch.CanOpenAsWorktree
+        };
+
+        if (!branch.CanOpenAsWorktree)
+        {
+            ToolTip.SetTip(newWorktreeItem, $"Branch \"{branch.Name}\" is already checked out in \"{branch.CheckedOutWorktreeAlias}\"");
+        }
+        else
+        {
+            newWorktreeItem.Foreground = GetThemeBrush("AccentPillFgBrush", Brushes.DodgerBlue);
+            newWorktreeItem.Click += (_, _) => vm.OpenBranchAsWorktreeCommand.Execute(branch);
+        }
+
+        checkoutMenu.Items.Add(newWorktreeItem);
 
         menu.Items.Add(checkoutMenu);
 
@@ -356,7 +482,6 @@ public sealed partial class MainWindow : Window
         var mutedBrush = GetThemeBrush("MutedTextBrush", Brushes.Gray);
         var accentBrush = GetThemeBrush("AccentPillFgBrush", Brushes.DodgerBlue);
         var dirtyBrush = GetThemeBrush("DirtyPillFgBrush", Brushes.DarkOrange);
-        var monoFont = TryGetThemeFont("MonoFont");
 
         var panel = new StackPanel
         {
@@ -386,11 +511,6 @@ public sealed partial class MainWindow : Window
             Foreground = accentBrush,
             VerticalAlignment = VerticalAlignment.Center
         };
-        if (monoFont is not null)
-        {
-            branchText.FontFamily = monoFont;
-            branchText.FontSize = 12;
-        }
         panel.Children.Add(branchText);
 
         if (wt.IsDirty)
@@ -423,12 +543,5 @@ public sealed partial class MainWindow : Window
         return this.TryFindResource(key, ActualThemeVariant, out var value) && value is IBrush brush
             ? brush
             : fallback;
-    }
-
-    private FontFamily? TryGetThemeFont(string key)
-    {
-        return this.TryFindResource(key, ActualThemeVariant, out var value) && value is FontFamily font
-            ? font
-            : null;
     }
 }

@@ -18,13 +18,25 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private readonly DispatcherTimer _autoFetchTimer;
     private readonly HashSet<string> _initialFetchedRepos = new(StringComparer.OrdinalIgnoreCase);
 
+    private const int DefaultCommitLoadLimit = 80;
+    private const int CommitSearchLimit = 200;
+
     private CancellationTokenSource? _refreshCts;
     private CancellationTokenSource? _commitsCts;
+    private CancellationTokenSource? _commitSearchCts;
     private CancellationTokenSource? _commitFilesCts;
     private CancellationTokenSource? _diffCts;
     private bool _disposed;
     private List<WorktreeItemViewModel> _allLoadedWorktrees = [];
     private List<LocalBranchItemViewModel> _allLoadedBranches = [];
+    private IReadOnlyList<CommitItemViewModel> _allLoadedCommits = [];
+    private IReadOnlyList<CommitItemViewModel> _allLoadedIncomingCommits = [];
+    private HashSet<string> _loadedOutgoingShas = new(StringComparer.Ordinal);
+    private string? _loadedBranchHeadSha;
+    private string? _loadedActiveBranchName;
+    private string? _loadedActiveUpstreamBranch;
+    private HashSet<string> _loadedLocalBranchNames = new(StringComparer.Ordinal);
+    private HashSet<string> _loadedTrackedUpstreamBranches = new(StringComparer.Ordinal);
     private readonly HashSet<string> _collapsedBranchFolders = new(StringComparer.Ordinal);
     private bool _branchTreeWasSearchExpanded;
     private bool _suppressSelectionReload;
@@ -36,12 +48,15 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private string? _loadedDiffCommitKey;
     private string? _loadedDiffFilePath;
     private int _openModalCount;
+    private bool _pullUseRebase;
 
     public Func<Task<string?>>? PickFolderAsync { get; set; }
     public Func<string, Task>? CopyToClipboardAsync { get; set; }
     public Func<CreateWorktreeViewModel, Task<string?>>? ShowCreateWorktreeDialogAsync { get; set; }
     public Func<CommitDetailsViewModel, Task>? ShowCommitDetailsDialogAsync { get; set; }
     public Func<ConfirmActionViewModel, Task<bool>>? ShowConfirmDialogAsync { get; set; }
+    public Action? RequestFocusCommitSearch { get; set; }
+    public Action? RequestScrollSelectedCommitIntoView { get; set; }
 
     public ObservableCollection<RepositoryItemViewModel> Repositories { get; } = [];
     public ObservableCollection<WorktreeItemViewModel> FilteredWorktrees { get; } = [];
@@ -51,12 +66,17 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasIncomingCommits))]
     [NotifyPropertyChangedFor(nameof(UpcomingSectionTitle))]
+    [NotifyPropertyChangedFor(nameof(CommitSearchSummaryText))]
+    [NotifyPropertyChangedFor(nameof(EmptyCommitsMessage))]
+    [NotifyPropertyChangedFor(nameof(ShowClearCommitSearchInEmptyState))]
     private IReadOnlyList<CommitItemViewModel> _incomingCommits = [];
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasCommits))]
     [NotifyPropertyChangedFor(nameof(ShowEmptyCommitsMessage))]
+    [NotifyPropertyChangedFor(nameof(ShowClearCommitSearchInEmptyState))]
     [NotifyPropertyChangedFor(nameof(ShowCommitsLoadingOverlay))]
+    [NotifyPropertyChangedFor(nameof(CommitSearchSummaryText))]
     [NotifyPropertyChangedFor(nameof(OutgoingCommitsCount))]
     [NotifyPropertyChangedFor(nameof(HasOutgoingCommits))]
     [NotifyPropertyChangedFor(nameof(OutgoingCommitsBadgeText))]
@@ -168,6 +188,30 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private string _searchQuery = string.Empty;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsCommitSearchActive))]
+    [NotifyPropertyChangedFor(nameof(UpcomingSectionTitle))]
+    [NotifyPropertyChangedFor(nameof(ShowCommitSearchSummary))]
+    [NotifyPropertyChangedFor(nameof(CommitSearchSummaryText))]
+    [NotifyPropertyChangedFor(nameof(EmptyCommitsMessage))]
+    [NotifyPropertyChangedFor(nameof(ShowClearCommitSearchInEmptyState))]
+    private string _commitSearchQuery = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowEmptyCommitsMessage))]
+    [NotifyPropertyChangedFor(nameof(ShowClearCommitSearchInEmptyState))]
+    [NotifyPropertyChangedFor(nameof(ShowCommitsLoadingOverlay))]
+    [NotifyPropertyChangedFor(nameof(ShowCommitSearchSummary))]
+    [NotifyPropertyChangedFor(nameof(IsCommitsOrSearchLoading))]
+    [NotifyPropertyChangedFor(nameof(CommitsLoadingText))]
+    [NotifyPropertyChangedFor(nameof(CommitsOverlayText))]
+    [NotifyPropertyChangedFor(nameof(IsAnyBusy))]
+    private bool _isCommitSearching;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CommitSearchSummaryText))]
+    private bool _commitSearchReachedLimit;
+
+    [ObservableProperty]
     private string _quickPathInput = string.Empty;
 
     [ObservableProperty]
@@ -208,7 +252,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowEmptyCommitsMessage))]
+    [NotifyPropertyChangedFor(nameof(ShowClearCommitSearchInEmptyState))]
     [NotifyPropertyChangedFor(nameof(ShowCommitsLoadingOverlay))]
+    [NotifyPropertyChangedFor(nameof(ShowCommitSearchSummary))]
+    [NotifyPropertyChangedFor(nameof(IsCommitsOrSearchLoading))]
+    [NotifyPropertyChangedFor(nameof(CommitsLoadingText))]
     [NotifyPropertyChangedFor(nameof(IsAnyBusy))]
     private bool _isCommitsLoading;
 
@@ -259,17 +307,46 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     public bool HasActiveChangedFiles => ActiveChangedFiles.Count > 0;
     public int ActiveChangedFilesCount => ActiveChangedFiles.Count;
     public bool HasIncomingCommits => IncomingCommits.Count > 0;
-    public string UpcomingSectionTitle => $"↓ UPCOMING ({IncomingCommits.Count})";
+    public string UpcomingSectionTitle => IsCommitSearchActive
+        ? $"↓ UPCOMING ({IncomingCommits.Count} matching)"
+        : $"↓ UPCOMING ({IncomingCommits.Count})";
     public bool HasCommits => Commits.Count > 0;
-    public int OutgoingCommitsCount => Commits.Count(c => c.IsOutgoing);
+    public bool IsCommitSearchActive => !string.IsNullOrWhiteSpace(CommitSearchQuery);
+    public bool IsCommitsOrSearchLoading => IsCommitsLoading || IsCommitSearching;
+    public string CommitsLoadingText => IsCommitSearching ? "Searching..." : "Loading...";
+    public string CommitsOverlayText => IsCommitSearching ? "Searching commits..." : "Loading commits...";
+    public bool ShowCommitSearchSummary => IsCommitSearchActive
+        && !IsCommitsLoading
+        && !IsCommitSearching
+        && !CommitSearchHelper.Parse(CommitSearchQuery).IsEmpty;
+    public string CommitSearchSummaryText
+    {
+        get
+        {
+            var total = Commits.Count + IncomingCommits.Count;
+            if (CommitSearchReachedLimit)
+            {
+                return $"{total}+ found";
+            }
+
+            return total == 1 ? "1 found" : $"{total} found";
+        }
+    }
+    public string EmptyCommitsMessage => IsCommitSearchActive
+        ? HasIncomingCommits
+            ? "No local commits match (found in Upcoming above)."
+            : $"No commits matching \"{CommitSearchQuery.Trim()}\" in this branch."
+        : "No commits yet on this branch.";
+    public bool ShowClearCommitSearchInEmptyState => ShowEmptyCommitsMessage && IsCommitSearchActive && !HasIncomingCommits;
+    public int OutgoingCommitsCount => _allLoadedCommits.Count(c => c.IsOutgoing);
     public bool HasOutgoingCommits => OutgoingCommitsCount > 0;
     public string OutgoingCommitsBadgeText => $"↑{OutgoingCommitsCount} outgoing";
     private CommitItemViewModel? ActiveSelectedCommit => SelectedIncomingCommit ?? SelectedCommit;
     public bool HasDiffLines => DiffLines.Count > 0;
     public bool IsGlobalBusy => IsLoading || IsFetching || IsPulling || IsPushing;
-    public bool IsAnyBusy => IsGlobalBusy || IsCommitsLoading || IsCommitFilesLoading || IsDiffLoading;
-    public bool ShowEmptyCommitsMessage => !HasCommits && !IsCommitsLoading;
-    public bool ShowCommitsLoadingOverlay => IsCommitsLoading && !HasCommits;
+    public bool IsAnyBusy => IsGlobalBusy || IsCommitsLoading || IsCommitSearching || IsCommitFilesLoading || IsDiffLoading;
+    public bool ShowEmptyCommitsMessage => !HasCommits && !IsCommitsLoading && !IsCommitSearching;
+    public bool ShowCommitsLoadingOverlay => (IsCommitsLoading || IsCommitSearching) && !HasCommits;
     public bool ShowEmptyFilesMessage => !HasActiveChangedFiles && !IsCommitFilesLoading && !IsCommitsLoading;
     public bool ShowFilesLoadingOverlay => (IsCommitFilesLoading || IsCommitsLoading) && !HasActiveChangedFiles;
     public bool ShowDiffLoadingOverlay => IsDiffLoading && !HasDiffLines;
@@ -408,6 +485,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         var state = _store.Load();
         AutoRefreshEnabled = state.AutoRefreshEnabled;
         IsDarkTheme = state.IsDarkTheme;
+        _pullUseRebase = state.PullUseRebase;
         ApplyTheme();
 
         Repositories.Clear();
@@ -464,6 +542,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
         _collapsedBranchFolders.Clear();
         _branchTreeWasSearchExpanded = false;
+        CommitSearchQuery = string.Empty;
 
         SaveState();
 
@@ -477,6 +556,77 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     partial void OnSearchQueryChanged(string value)
     {
         ApplyFilters();
+    }
+
+    partial void OnCommitSearchQueryChanged(string value)
+    {
+        CancelAndDispose(ref _commitSearchCts);
+        CommitSearchReachedLimit = false;
+
+        if (!HasActiveInspector)
+        {
+            IsCommitSearching = false;
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            IsCommitSearching = false;
+            RestoreUnfilteredCommits(scrollIntoView: true);
+            return;
+        }
+
+        var parsed = CommitSearchHelper.Parse(value);
+        if (parsed.IsEmpty)
+        {
+            IsCommitSearching = false;
+            RestoreUnfilteredCommits(scrollIntoView: false);
+            return;
+        }
+
+        // Instant in-memory filter for zero-latency feedback on loaded commits.
+        if (!parsed.HasFileFilters)
+        {
+            ApplyInMemoryCommitSearch(parsed);
+        }
+
+        // Debounced deep Git search across the entire branch history.
+        _ = RunDeepCommitSearchAsync(value, debounceMs: 200);
+    }
+
+    [RelayCommand]
+    private void FocusCommitSearch()
+    {
+        if (HasActiveInspector)
+        {
+            RequestFocusCommitSearch?.Invoke();
+        }
+    }
+
+    [RelayCommand]
+    private void ClearCommitSearch()
+    {
+        if (!string.IsNullOrEmpty(CommitSearchQuery))
+        {
+            CommitSearchQuery = string.Empty;
+        }
+    }
+
+    public void ExecuteCommitSearchImmediately()
+    {
+        if (!HasActiveInspector || string.IsNullOrWhiteSpace(CommitSearchQuery))
+        {
+            return;
+        }
+
+        var parsed = CommitSearchHelper.Parse(CommitSearchQuery);
+        if (parsed.IsEmpty)
+        {
+            return;
+        }
+
+        CancelAndDispose(ref _commitSearchCts);
+        _ = RunDeepCommitSearchAsync(CommitSearchQuery, debounceMs: 0);
     }
 
     partial void OnAutoRefreshEnabledChanged(bool value)
@@ -1085,46 +1235,80 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private async Task PullSelectedWorktreeAsync()
     {
         var worktree = SelectedWorktree;
-        if (worktree is null || !worktree.CanPull || IsPulling)
+        if (worktree is null || !worktree.CanPull || IsPulling || IsPushing)
         {
             return;
         }
 
-        IsPulling = true;
-        StatusMessage = $"Pulling {worktree.BranchName} in {worktree.WorktreeAlias}...";
-
-        string? pullError = null;
-        try
+        var detailLines = new List<string>
         {
-            var result = await _gitService.PullWorktreeAsync(worktree.Path);
-            if (!result.IsSuccess)
+            $"Worktree: {worktree.WorktreeAlias}",
+            $"Branch:   {worktree.BranchName}",
+            $"Upstream: {worktree.UpstreamBranch ?? "(default)"}",
+            $"Sync:     {(worktree.HasAheadBehind ? worktree.AheadBehindText : "Up to date")}"
+        };
+
+        if (worktree.IsDirty)
+        {
+            detailLines.Add($"Warning:  {worktree.TotalChanges} uncommitted change(s) in working tree");
+        }
+
+        AppendIncomingCommitsPreview(detailLines);
+
+        string? successStatus = null;
+        var dialogVm = new ConfirmActionViewModel(
+            title: "Pull Branch",
+            message: $"Pull \"{worktree.BranchName}\" from {worktree.UpstreamBranch ?? "upstream"}?",
+            detail: string.Join(Environment.NewLine, detailLines),
+            detailIsMonospace: true,
+            checkboxLabel: "Rebase local commits onto upstream (--rebase)",
+            initialCheckboxChecked: _pullUseRebase,
+            confirmButtonText: "Pull",
+            isDestructive: false,
+            showCancelButton: true,
+            confirmButtonTextFactory: useRebase => useRebase ? "Pull (Rebase)" : "Pull (Merge)",
+            commandPreviewFactory: useRebase => useRebase ? "git pull --rebase" : "git pull --no-rebase",
+            executeAsync: async useRebase =>
             {
-                pullError = result.CombinedError;
-                StatusMessage = $"Pull failed for {worktree.BranchName}";
-            }
-            else
-            {
-                var output = result.StandardOutput.Trim();
-                StatusMessage = string.IsNullOrWhiteSpace(output)
-                    ? $"Pulled {worktree.BranchName}."
-                    : $"Pull {worktree.BranchName}: {output.Split('\n')[0].Trim()}";
+                _pullUseRebase = useRebase;
+                SaveState();
 
-                await RefreshWorktreesAsync();
-            }
-        }
-        catch (Exception ex)
-        {
-            pullError = ex.Message;
-            StatusMessage = "Pull failed";
-        }
-        finally
-        {
-            IsPulling = false;
-        }
+                IsPulling = true;
+                StatusMessage = useRebase
+                    ? $"Pulling (rebase) {worktree.BranchName} in {worktree.WorktreeAlias}..."
+                    : $"Pulling (merge) {worktree.BranchName} in {worktree.WorktreeAlias}...";
+                try
+                {
+                    var result = await _gitService.PullWorktreeAsync(worktree.Path, rebase: useRebase);
+                    if (!result.IsSuccess)
+                    {
+                        StatusMessage = $"Pull failed for {worktree.BranchName}";
+                        return new ConfirmActionOutcome(false, result.CombinedError);
+                    }
 
-        if (!string.IsNullOrWhiteSpace(pullError))
+                    var output = result.StandardOutput.Trim();
+                    var mode = useRebase ? "rebase" : "merge";
+                    successStatus = string.IsNullOrWhiteSpace(output)
+                        ? $"Pulled {worktree.BranchName} ({mode})."
+                        : $"Pull ({mode}) {worktree.BranchName}: {output.Split('\n')[0].Trim()}";
+
+                    return new ConfirmActionOutcome(true);
+                }
+                catch (Exception ex)
+                {
+                    StatusMessage = "Pull failed";
+                    return new ConfirmActionOutcome(false, ex.Message);
+                }
+                finally
+                {
+                    IsPulling = false;
+                }
+            });
+
+        if (await RunConfirmDialogAsync(dialogVm))
         {
-            await ShowErrorModalAsync("Pull Failed", $"Could not pull \"{worktree.BranchName}\" in {worktree.WorktreeAlias}.", pullError);
+            StatusMessage = successStatus ?? $"Pulled {worktree.BranchName}.";
+            await RefreshWorktreesAsync();
         }
     }
 
@@ -1133,46 +1317,92 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     {
         var branch = SelectedLocalBranch;
         var repo = SelectedRepository;
-        if (branch is null || repo is null || !branch.CanPull || IsPulling)
+        if (branch is null || repo is null || !branch.CanPull || IsPulling || IsPushing)
         {
             return;
         }
 
-        IsPulling = true;
-        StatusMessage = $"Pulling local branch {branch.Name}...";
+        var isCheckedOut = !string.IsNullOrWhiteSpace(branch.CheckedOutWorktreePath)
+            && Directory.Exists(branch.CheckedOutWorktreePath);
 
-        string? pullError = null;
-        try
+        var detailLines = new List<string>
         {
-            var result = await _gitService.PullLocalBranchAsync(
-                repo.RootPath,
-                branch.Name,
-                branch.CheckedOutWorktreePath);
+            $"Branch:   {branch.Name}",
+            $"Upstream: {branch.UpstreamBranch ?? "(default)"}",
+            $"Sync:     {(branch.HasAheadBehind ? branch.AheadBehindText : "Up to date")}"
+        };
 
-            if (!result.IsSuccess)
+        if (isCheckedOut)
+        {
+            detailLines.Add($"Worktree: {branch.CheckedOutWorktreeAlias}");
+        }
+        else
+        {
+            detailLines.Add("Mode:     In-memory (not checked out in a worktree)");
+        }
+
+        AppendIncomingCommitsPreview(detailLines);
+
+        var upstreamLabel = branch.UpstreamBranch ?? "upstream";
+        string? successStatus = null;
+        var dialogVm = new ConfirmActionViewModel(
+            title: "Pull Local Branch",
+            message: $"Pull \"{branch.Name}\" from {upstreamLabel}?",
+            detail: string.Join(Environment.NewLine, detailLines),
+            detailIsMonospace: true,
+            checkboxLabel: "Rebase local commits onto upstream (--rebase)",
+            initialCheckboxChecked: _pullUseRebase,
+            confirmButtonText: "Pull",
+            isDestructive: false,
+            showCancelButton: true,
+            confirmButtonTextFactory: useRebase => useRebase ? "Pull (Rebase)" : "Pull (Merge)",
+            commandPreviewFactory: isCheckedOut
+                ? useRebase => useRebase ? "git pull --rebase" : "git pull --no-rebase"
+                : useRebase => useRebase
+                    ? $"git fetch && replay onto {upstreamLabel} (in-memory)"
+                    : $"git fetch && merge-tree {upstreamLabel} (in-memory)",
+            executeAsync: async useRebase =>
             {
-                pullError = result.CombinedError;
-                StatusMessage = $"Pull failed for {branch.Name}";
-            }
-            else
-            {
-                StatusMessage = $"Updated branch {branch.Name} from {branch.UpstreamBranch ?? "remote"}.";
-                await RefreshWorktreesAsync();
-            }
-        }
-        catch (Exception ex)
-        {
-            pullError = ex.Message;
-            StatusMessage = "Pull failed";
-        }
-        finally
-        {
-            IsPulling = false;
-        }
+                _pullUseRebase = useRebase;
+                SaveState();
 
-        if (!string.IsNullOrWhiteSpace(pullError))
+                IsPulling = true;
+                StatusMessage = $"Pulling local branch {branch.Name}...";
+                try
+                {
+                    var result = await _gitService.PullLocalBranchAsync(
+                        repo.RootPath,
+                        branch.Name,
+                        branch.CheckedOutWorktreePath,
+                        rebase: useRebase);
+
+                    if (!result.IsSuccess)
+                    {
+                        StatusMessage = $"Pull failed for {branch.Name}";
+                        return new ConfirmActionOutcome(false, result.CombinedError);
+                    }
+
+                    var output = result.StandardOutput.Trim();
+                    successStatus = !string.IsNullOrWhiteSpace(output)
+                        ? output.Split('\n')[0].Trim()
+                        : $"Updated branch {branch.Name} from {upstreamLabel} ({(useRebase ? "rebase" : "merge")}).";
+                    return new ConfirmActionOutcome(true);
+                }
+                catch (Exception ex)
+                {
+                    StatusMessage = "Pull failed";
+                    return new ConfirmActionOutcome(false, ex.Message);
+                }
+                finally
+                {
+                    IsPulling = false;
+                }
+            });
+
+        if (await RunConfirmDialogAsync(dialogVm))
         {
-            await ShowErrorModalAsync("Pull Failed", $"Could not update local branch \"{branch.Name}\".", pullError);
+            StatusMessage = successStatus ?? $"Updated branch {branch.Name}.";
+            await RefreshWorktreesAsync();
         }
     }
 
@@ -1185,37 +1415,79 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             return;
         }
 
-        IsPushing = true;
-        StatusMessage = $"Pushing {worktree.BranchName} from {worktree.WorktreeAlias}...";
+        string targetLabel;
+        string commandPreview;
+        if (worktree.HasUpstream)
+        {
+            targetLabel = worktree.UpstreamBranch!;
+            commandPreview = "git push";
+        }
+        else
+        {
+            var defaultRemote = await _gitService.GetDefaultRemoteAsync(worktree.Path);
+            if (string.IsNullOrWhiteSpace(defaultRemote))
+            {
+                await ShowErrorModalAsync(
+                    "Push Failed",
+                    $"Could not push \"{worktree.BranchName}\" from {worktree.WorktreeAlias}.",
+                    "No Git remote is configured for this repository.");
+                return;
+            }
 
-        string? pushError = null;
-        try
-        {
-            var result = await _gitService.PushWorktreeAsync(worktree.Path, worktree.HasUpstream);
-            if (!result.IsSuccess)
-            {
-                pushError = result.CombinedError;
-                StatusMessage = $"Push failed for {worktree.BranchName}";
-            }
-            else
-            {
-                StatusMessage = $"Pushed {worktree.BranchName}.";
-                await RefreshWorktreesAsync();
-            }
-        }
-        catch (Exception ex)
-        {
-            pushError = ex.Message;
-            StatusMessage = "Push failed";
-        }
-        finally
-        {
-            IsPushing = false;
+            targetLabel = $"{defaultRemote}/{worktree.BranchName} (new upstream)";
+            commandPreview = $"git push -u {defaultRemote} HEAD";
         }
 
-        if (!string.IsNullOrWhiteSpace(pushError))
+        var outgoingCount = Math.Max(worktree.AheadCount, OutgoingCommitsCount);
+        var detailLines = new List<string>
         {
-            await ShowErrorModalAsync("Push Failed", $"Could not push \"{worktree.BranchName}\" from {worktree.WorktreeAlias}.", pushError);
+            $"Worktree: {worktree.WorktreeAlias}",
+            $"Branch:   {worktree.BranchName}",
+            $"Target:   {targetLabel}",
+            $"Outgoing: {(outgoingCount > 0 ? $"↑{outgoingCount} commit(s)" : "0 outgoing commits")}"
+        };
+
+        AppendOutgoingCommitsPreview(detailLines);
+
+        var dialogVm = new ConfirmActionViewModel(
+            title: "Push Branch",
+            message: $"Push \"{worktree.BranchName}\" to {targetLabel}?",
+            detail: string.Join(Environment.NewLine, detailLines),
+            detailIsMonospace: true,
+            confirmButtonText: outgoingCount > 0 ? $"Push (↑{outgoingCount})" : "Push",
+            isDestructive: false,
+            showCancelButton: true,
+            commandPreview: commandPreview,
+            executeAsync: async _ =>
+            {
+                IsPushing = true;
+                StatusMessage = $"Pushing {worktree.BranchName} from {worktree.WorktreeAlias}...";
+                try
+                {
+                    var result = await _gitService.PushWorktreeAsync(worktree.Path, worktree.HasUpstream);
+                    if (!result.IsSuccess)
+                    {
+                        StatusMessage = $"Push failed for {worktree.BranchName}";
+                        return new ConfirmActionOutcome(false, result.CombinedError);
+                    }
+
+                    return new ConfirmActionOutcome(true);
+                }
+                catch (Exception ex)
+                {
+                    StatusMessage = "Push failed";
+                    return new ConfirmActionOutcome(false, ex.Message);
+                }
+                finally
+                {
+                    IsPushing = false;
+                }
+            });
+
+        if (await RunConfirmDialogAsync(dialogVm))
+        {
+            StatusMessage = $"Pushed {worktree.BranchName}.";
+            await RefreshWorktreesAsync();
         }
     }
 
@@ -1229,42 +1501,140 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             return;
         }
 
-        IsPushing = true;
-        StatusMessage = $"Pushing local branch {branch.Name}...";
+        var isCheckedOut = !string.IsNullOrWhiteSpace(branch.CheckedOutWorktreePath)
+            && Directory.Exists(branch.CheckedOutWorktreePath);
 
-        string? pushError = null;
-        try
+        string targetLabel;
+        string commandPreview;
+        if (branch.HasUpstream)
         {
-            var result = await _gitService.PushLocalBranchAsync(
-                repo.RootPath,
-                branch.Name,
-                branch.HasUpstream,
-                branch.CheckedOutWorktreePath);
-
-            if (!result.IsSuccess)
+            targetLabel = branch.UpstreamBranch!;
+            commandPreview = isCheckedOut ? "git push" : $"git push {branch.UpstreamBranch}";
+        }
+        else
+        {
+            var defaultRemote = await _gitService.GetDefaultRemoteAsync(repo.RootPath);
+            if (string.IsNullOrWhiteSpace(defaultRemote))
             {
-                pushError = result.CombinedError;
-                StatusMessage = $"Push failed for {branch.Name}";
+                await ShowErrorModalAsync(
+                    "Push Failed",
+                    $"Could not push local branch \"{branch.Name}\".",
+                    "No Git remote is configured for this repository.");
+                return;
             }
-            else
-            {
-                StatusMessage = $"Pushed local branch {branch.Name}.";
-                await RefreshWorktreesAsync();
-            }
-        }
-        catch (Exception ex)
-        {
-            pushError = ex.Message;
-            StatusMessage = "Push failed";
-        }
-        finally
-        {
-            IsPushing = false;
+
+            targetLabel = $"{defaultRemote}/{branch.Name} (new upstream)";
+            commandPreview = isCheckedOut
+                ? $"git push -u {defaultRemote} HEAD"
+                : $"git push -u {defaultRemote} {branch.Name}";
         }
 
-        if (!string.IsNullOrWhiteSpace(pushError))
+        var outgoingCount = Math.Max(branch.AheadCount, OutgoingCommitsCount);
+        var detailLines = new List<string>
         {
-            await ShowErrorModalAsync("Push Failed", $"Could not push local branch \"{branch.Name}\".", pushError);
+            $"Branch:   {branch.Name}",
+            $"Target:   {targetLabel}",
+            $"Outgoing: {(outgoingCount > 0 ? $"↑{outgoingCount} commit(s)" : "0 outgoing commits")}"
+        };
+
+        if (isCheckedOut)
+        {
+            detailLines.Add($"Worktree: {branch.CheckedOutWorktreeAlias}");
+        }
+
+        AppendOutgoingCommitsPreview(detailLines);
+
+        var dialogVm = new ConfirmActionViewModel(
+            title: "Push Local Branch",
+            message: $"Push local branch \"{branch.Name}\" to {targetLabel}?",
+            detail: string.Join(Environment.NewLine, detailLines),
+            detailIsMonospace: true,
+            confirmButtonText: outgoingCount > 0 ? $"Push (↑{outgoingCount})" : "Push",
+            isDestructive: false,
+            showCancelButton: true,
+            commandPreview: commandPreview,
+            executeAsync: async _ =>
+            {
+                IsPushing = true;
+                StatusMessage = $"Pushing local branch {branch.Name}...";
+                try
+                {
+                    var result = await _gitService.PushLocalBranchAsync(
+                        repo.RootPath,
+                        branch.Name,
+                        branch.HasUpstream,
+                        branch.CheckedOutWorktreePath);
+
+                    if (!result.IsSuccess)
+                    {
+                        StatusMessage = $"Push failed for {branch.Name}";
+                        return new ConfirmActionOutcome(false, result.CombinedError);
+                    }
+
+                    return new ConfirmActionOutcome(true);
+                }
+                catch (Exception ex)
+                {
+                    StatusMessage = "Push failed";
+                    return new ConfirmActionOutcome(false, ex.Message);
+                }
+                finally
+                {
+                    IsPushing = false;
+                }
+            });
+
+        if (await RunConfirmDialogAsync(dialogVm))
+        {
+            StatusMessage = $"Pushed local branch {branch.Name}.";
+            await RefreshWorktreesAsync();
+        }
+    }
+
+    private void AppendIncomingCommitsPreview(List<string> lines, int maxItems = 5)
+    {
+        if (_allLoadedIncomingCommits.Count == 0)
+        {
+            return;
+        }
+
+        lines.Add(string.Empty);
+        lines.Add("Incoming commits:");
+        foreach (var commit in _allLoadedIncomingCommits.Take(maxItems))
+        {
+            var subject = commit.Subject.Length > 52
+                ? commit.Subject[..51] + "…"
+                : commit.Subject;
+            lines.Add($"  • {commit.ShortSha} {subject}");
+        }
+
+        if (_allLoadedIncomingCommits.Count > maxItems)
+        {
+            lines.Add($"  … and {_allLoadedIncomingCommits.Count - maxItems} more");
+        }
+    }
+
+    private void AppendOutgoingCommitsPreview(List<string> lines, int maxItems = 5)
+    {
+        var outgoing = _allLoadedCommits.Where(c => c.IsOutgoing).ToList();
+        if (outgoing.Count == 0)
+        {
+            return;
+        }
+
+        lines.Add(string.Empty);
+        lines.Add("Outgoing commits:");
+        foreach (var commit in outgoing.Take(maxItems))
+        {
+            var subject = commit.Subject.Length > 52
+                ? commit.Subject[..51] + "…"
+                : commit.Subject;
+            lines.Add($"  • {commit.ShortSha} {subject}");
+        }
+
+        if (outgoing.Count > maxItems)
+        {
+            lines.Add($"  … and {outgoing.Count - maxItems} more");
         }
     }
 
@@ -2096,12 +2466,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             var behindCount = worktree?.BehindCount ?? localBranch?.BehindCount ?? 0;
             var aheadCount = worktree?.AheadCount ?? localBranch?.AheadCount ?? 0;
 
-            var logTask = _gitService.GetCommitsAsync(gitDir, limit: 80, revision: revision, ct);
+            var logTask = _gitService.GetCommitsAsync(gitDir, limit: DefaultCommitLoadLimit, revision: revision, ct);
             var incomingTask = behindCount > 0 && !string.IsNullOrWhiteSpace(localRefForCompare) && !string.IsNullOrWhiteSpace(upstreamRef)
                 ? _gitService.GetIncomingCommitsAsync(gitDir, localRefForCompare, upstreamRef, limit: 50, ct)
                 : Task.FromResult<IReadOnlyList<CommitEntry>>([]);
             var outgoingTask = !string.IsNullOrWhiteSpace(localRefForCompare) && worktree is not { IsDetached: true }
-                ? _gitService.GetOutgoingCommitShasAsync(gitDir, localRefForCompare, upstreamRef, aheadCount, limit: 80, ct)
+                ? _gitService.GetOutgoingCommitShasAsync(gitDir, localRefForCompare, upstreamRef, aheadCount, limit: DefaultCommitLoadLimit, ct)
                 : Task.FromResult(new HashSet<string>(StringComparer.Ordinal));
 
             await Task.WhenAll(logTask, incomingTask, outgoingTask);
@@ -2192,15 +2562,50 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
             ct.ThrowIfCancellationRequested();
 
-            if (silent
-                && AreCommitListsEquivalent(IncomingCommits, nextIncomingCommits)
-                && AreCommitListsEquivalent(Commits, nextCommits))
+            var headSha = logEntries.Count > 0 ? logEntries[0].FullSha : null;
+            var baseUnchanged = AreCommitListsEquivalent(_allLoadedIncomingCommits, nextIncomingCommits)
+                && AreCommitListsEquivalent(_allLoadedCommits, nextCommits);
+
+            _allLoadedIncomingCommits = nextIncomingCommits;
+            _allLoadedCommits = nextCommits;
+            _loadedOutgoingShas = outgoingShas;
+            _loadedBranchHeadSha = headSha;
+            _loadedActiveBranchName = activeBranchName;
+            _loadedActiveUpstreamBranch = upstreamRef;
+            _loadedLocalBranchNames = localBranchNames;
+            _loadedTrackedUpstreamBranches = trackedUpstreamBranches;
+
+            OnPropertyChanged(nameof(OutgoingCommitsCount));
+            OnPropertyChanged(nameof(HasOutgoingCommits));
+            OnPropertyChanged(nameof(OutgoingCommitsBadgeText));
+            OnPropertyChanged(nameof(SelectedWorktreePushLabel));
+            OnPropertyChanged(nameof(SelectedLocalBranchPushLabel));
+            OnPropertyChanged(nameof(HighlightPushButton));
+
+            if (silent && baseUnchanged)
             {
                 if (ActiveSelectedCommit?.IsUncommitted == true)
                 {
                     await LoadFilesForSelectedCommitAsync(ActiveSelectedCommit, silent: true, preserveFilePath: preserveFilePath);
                 }
 
+                return;
+            }
+
+            if (IsCommitSearchActive && !CommitSearchHelper.Parse(CommitSearchQuery).IsEmpty)
+            {
+                var parsed = CommitSearchHelper.Parse(CommitSearchQuery);
+                if (!parsed.HasFileFilters)
+                {
+                    ApplyInMemoryCommitSearch(parsed, preserveCommitKey ?? ActiveSelectedCommit?.Key, preserveFilePath);
+                }
+
+                CancelAndDispose(ref _commitSearchCts);
+                _ = RunDeepCommitSearchAsync(
+                    CommitSearchQuery,
+                    debounceMs: 0,
+                    preserveCommitKey: preserveCommitKey ?? ActiveSelectedCommit?.Key,
+                    preserveFilePath: preserveFilePath);
                 return;
             }
 
@@ -2364,6 +2769,21 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                     ? ChangedFileTreeNodeViewModel.FindFileNode(ActiveChangedFileTree, activeFilePath)
                     : null;
 
+                if (nextNode is null && IsCommitSearchActive)
+                {
+                    var parsedSearch = CommitSearchHelper.Parse(CommitSearchQuery);
+                    if (parsedSearch.HasFileFilters)
+                    {
+                        var matchedFile = ActiveChangedFiles.FirstOrDefault(f =>
+                            parsedSearch.FileTerms.Any(term =>
+                                f.RelativePath.Contains(term.Trim('*'), StringComparison.OrdinalIgnoreCase)));
+                        if (matchedFile is not null)
+                        {
+                            nextNode = ChangedFileTreeNodeViewModel.FindFileNode(ActiveChangedFileTree, matchedFile.RelativePath);
+                        }
+                    }
+                }
+
                 nextNode ??= ChangedFileTreeNodeViewModel.FindFirstFileNode(ActiveChangedFileTree);
                 SelectedFileTreeNode = nextNode;
 
@@ -2474,8 +2894,16 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private void ClearCommitAndDiffState()
     {
         CancelAndDispose(ref _commitsCts);
+        CancelAndDispose(ref _commitSearchCts);
         CancelAndDispose(ref _commitFilesCts);
         CancelAndDispose(ref _diffCts);
+
+        IsCommitSearching = false;
+        CommitSearchReachedLimit = false;
+        _allLoadedIncomingCommits = [];
+        _allLoadedCommits = [];
+        _loadedOutgoingShas = new HashSet<string>(StringComparer.Ordinal);
+        _loadedBranchHeadSha = null;
 
         _suppressCommitSelectionSideEffects = true;
         _suppressFileSelectionSideEffects = true;
@@ -2494,6 +2922,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             OnPropertyChanged(nameof(ActiveChangedFilesCount));
             OnPropertyChanged(nameof(ShowEmptyFilesMessage));
             OnPropertyChanged(nameof(ShowFilesLoadingOverlay));
+            OnPropertyChanged(nameof(OutgoingCommitsCount));
+            OnPropertyChanged(nameof(HasOutgoingCommits));
+            OnPropertyChanged(nameof(OutgoingCommitsBadgeText));
+            OnPropertyChanged(nameof(SelectedWorktreePushLabel));
+            OnPropertyChanged(nameof(SelectedLocalBranchPushLabel));
+            OnPropertyChanged(nameof(HighlightPushButton));
 
             DiffLines = [];
             _loadedDiffScopeKey = null;
@@ -2504,6 +2938,369 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         {
             _suppressCommitSelectionSideEffects = false;
             _suppressFileSelectionSideEffects = false;
+        }
+    }
+
+    private void RestoreUnfilteredCommits(bool scrollIntoView)
+    {
+        var previousKey = ActiveSelectedCommit?.Key;
+        CommitItemViewModel? nextActiveCommit;
+
+        _suppressCommitSelectionSideEffects = true;
+        try
+        {
+            IncomingCommits = _allLoadedIncomingCommits;
+            Commits = _allLoadedCommits;
+
+            var matchedIncoming = previousKey is not null
+                ? IncomingCommits.FirstOrDefault(c => string.Equals(c.Key, previousKey, StringComparison.OrdinalIgnoreCase))
+                : null;
+
+            if (matchedIncoming is not null)
+            {
+                SelectedIncomingCommit = matchedIncoming;
+                SelectedCommit = null;
+                nextActiveCommit = matchedIncoming;
+            }
+            else
+            {
+                var matchedLocal = previousKey is not null
+                    ? Commits.FirstOrDefault(c => string.Equals(c.Key, previousKey, StringComparison.OrdinalIgnoreCase))
+                    : null;
+
+                SelectedIncomingCommit = null;
+                SelectedCommit = matchedLocal ?? Commits.FirstOrDefault();
+                nextActiveCommit = SelectedCommit;
+            }
+        }
+        finally
+        {
+            _suppressCommitSelectionSideEffects = false;
+        }
+
+        if (scrollIntoView && nextActiveCommit is not null)
+        {
+            RequestScrollSelectedCommitIntoView?.Invoke();
+        }
+
+        if (!string.Equals(previousKey, nextActiveCommit?.Key, StringComparison.OrdinalIgnoreCase))
+        {
+            _ = LoadFilesForSelectedCommitAsync(nextActiveCommit, silent: false);
+        }
+    }
+
+    private void ApplyInMemoryCommitSearch(
+        ParsedCommitSearch parsed,
+        string? preserveCommitKey = null,
+        string? preserveFilePath = null)
+    {
+        var matchingIncomingEntries = _allLoadedIncomingCommits
+            .Where(c => CommitSearchHelper.MatchesEntry(c.Model, parsed))
+            .Select(c => c.Model)
+            .ToList();
+        var matchingLocalEntries = _allLoadedCommits
+            .Where(c => CommitSearchHelper.MatchesEntry(c.Model, parsed))
+            .Select(c => c.Model)
+            .ToList();
+
+        var filteredIncoming = BuildSearchCommitViewModels(matchingIncomingEntries);
+        var filteredLocal = BuildSearchCommitViewModels(matchingLocalEntries);
+
+        ApplyCommitSearchLists(
+            filteredIncoming,
+            filteredLocal,
+            preserveCommitKey ?? ActiveSelectedCommit?.Key,
+            preserveFilePath);
+    }
+
+    private async Task RunDeepCommitSearchAsync(
+        string query,
+        int debounceMs,
+        string? preserveCommitKey = null,
+        string? preserveFilePath = null)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        CancelAndDispose(ref _commitSearchCts);
+        var cts = new CancellationTokenSource();
+        _commitSearchCts = cts;
+        var ct = cts.Token;
+
+        var gitDir = ActiveGitDirectory;
+        var worktree = SelectedWorktree;
+        var localBranch = SelectedLocalBranch;
+        var scopeKey = ActiveScopeKey;
+
+        if (string.IsNullOrWhiteSpace(gitDir) || worktree is { IsBare: true } or { DirectoryExists: false })
+        {
+            IsCommitSearching = false;
+            return;
+        }
+
+        var parsed = CommitSearchHelper.Parse(query);
+        if (parsed.IsEmpty)
+        {
+            IsCommitSearching = false;
+            return;
+        }
+
+        IsCommitSearching = true;
+        try
+        {
+            if (debounceMs > 0)
+            {
+                await Task.Delay(debounceMs, ct);
+            }
+
+            ct.ThrowIfCancellationRequested();
+
+            var revision = worktree is null ? localBranch?.Name : null;
+            var localRefForCompare = worktree is not null ? "HEAD" : localBranch?.Name;
+            var upstreamRef = worktree?.UpstreamBranch ?? localBranch?.UpstreamBranch;
+            var behindCount = worktree?.BehindCount ?? localBranch?.BehindCount ?? 0;
+
+            var localSearchTask = _gitService.SearchCommitsAsync(
+                gitDir,
+                query,
+                limit: CommitSearchLimit,
+                revision: revision,
+                cancellationToken: ct);
+
+            var shouldSearchIncoming = (behindCount > 0 || _allLoadedIncomingCommits.Count > 0)
+                && !string.IsNullOrWhiteSpace(localRefForCompare)
+                && !string.IsNullOrWhiteSpace(upstreamRef);
+
+            var incomingSearchTask = shouldSearchIncoming
+                ? _gitService.SearchIncomingCommitsAsync(
+                    gitDir,
+                    localRefForCompare!,
+                    upstreamRef!,
+                    query,
+                    limit: CommitSearchLimit,
+                    cancellationToken: ct)
+                : Task.FromResult<IReadOnlyList<CommitEntry>>([]);
+
+            await Task.WhenAll(localSearchTask, incomingSearchTask);
+            ct.ThrowIfCancellationRequested();
+
+            var gitEntries = localSearchTask.Result;
+            var incomingGitEntries = incomingSearchTask.Result;
+
+            // Verify user didn't switch branch/worktree or change query while git search ran.
+            if (!string.Equals(scopeKey, ActiveScopeKey, StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(query, CommitSearchQuery, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            var reachedLimit = gitEntries.Count >= CommitSearchLimit
+                || incomingGitEntries.Count >= CommitSearchLimit;
+
+            // Combine git incoming search results with any loaded incoming commits matched by decoration.
+            var matchingIncomingEntries = new List<CommitEntry>(incomingGitEntries.Count);
+            var seenIncomingShas = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var entry in incomingGitEntries)
+            {
+                if (seenIncomingShas.Add(entry.FullSha))
+                {
+                    matchingIncomingEntries.Add(entry);
+                }
+            }
+
+            if (!parsed.HasFileFilters)
+            {
+                var extraIncoming = new List<CommitEntry>();
+                foreach (var loaded in _allLoadedIncomingCommits)
+                {
+                    if (seenIncomingShas.Add(loaded.FullSha)
+                        && CommitSearchHelper.MatchesEntry(loaded.Model, parsed))
+                    {
+                        extraIncoming.Add(loaded.Model);
+                    }
+                }
+
+                if (extraIncoming.Count > 0)
+                {
+                    matchingIncomingEntries = matchingIncomingEntries
+                        .Concat(extraIncoming)
+                        .OrderByDescending(c => c.Date ?? DateTimeOffset.MinValue)
+                        .Take(CommitSearchLimit)
+                        .ToList();
+                }
+            }
+
+            // Combine git results with any matching loaded local items (such as "Not committed"
+            // or commits matched via ref/tag decoration labels) while avoiding duplicates.
+            var combinedLocalEntries = new List<CommitEntry>(gitEntries.Count + 4);
+            var seenShas = new HashSet<string>(StringComparer.Ordinal);
+
+            if (!parsed.HasFileFilters)
+            {
+                foreach (var loaded in _allLoadedCommits)
+                {
+                    if (loaded.IsUncommitted && CommitSearchHelper.MatchesEntry(loaded.Model, parsed))
+                    {
+                        combinedLocalEntries.Add(loaded.Model);
+                        seenShas.Add(loaded.FullSha);
+                    }
+                }
+            }
+
+            foreach (var entry in gitEntries)
+            {
+                if (seenShas.Add(entry.FullSha))
+                {
+                    combinedLocalEntries.Add(entry);
+                }
+            }
+
+            if (!parsed.HasFileFilters)
+            {
+                var extraLoaded = new List<CommitEntry>();
+                foreach (var loaded in _allLoadedCommits)
+                {
+                    if (!loaded.IsUncommitted
+                        && seenShas.Add(loaded.FullSha)
+                        && CommitSearchHelper.MatchesEntry(loaded.Model, parsed))
+                    {
+                        extraLoaded.Add(loaded.Model);
+                    }
+                }
+
+                if (extraLoaded.Count > 0)
+                {
+                    // Re-sort real commits by date descending while keeping uncommitted entry on top.
+                    var uncommitted = combinedLocalEntries.Where(c => c.IsUncommitted).ToList();
+                    var realCommits = combinedLocalEntries
+                        .Where(c => !c.IsUncommitted)
+                        .Concat(extraLoaded)
+                        .OrderByDescending(c => c.Date ?? DateTimeOffset.MinValue)
+                        .Take(CommitSearchLimit)
+                        .ToList();
+
+                    combinedLocalEntries = new List<CommitEntry>(uncommitted.Count + realCommits.Count);
+                    combinedLocalEntries.AddRange(uncommitted);
+                    combinedLocalEntries.AddRange(realCommits);
+                }
+            }
+
+            var (nextIncoming, nextLocal) = await Task.Run(() =>
+                (BuildSearchCommitViewModels(matchingIncomingEntries),
+                 BuildSearchCommitViewModels(combinedLocalEntries)), ct);
+
+            ct.ThrowIfCancellationRequested();
+
+            CommitSearchReachedLimit = reachedLimit;
+            ApplyCommitSearchLists(
+                nextIncoming,
+                nextLocal,
+                preserveCommitKey ?? ActiveSelectedCommit?.Key,
+                preserveFilePath);
+        }
+        catch (OperationCanceledException)
+        {
+            // Newer search or branch change superseded this search.
+        }
+        finally
+        {
+            if (ReferenceEquals(_commitSearchCts, cts))
+            {
+                IsCommitSearching = false;
+            }
+        }
+    }
+
+    private IReadOnlyList<CommitItemViewModel> BuildSearchCommitViewModels(IReadOnlyList<CommitEntry> entries)
+    {
+        if (entries.Count == 0)
+        {
+            return [];
+        }
+
+        var flatGraph = CommitGraphBuilder.BuildFlat(entries);
+        var items = new List<CommitItemViewModel>(entries.Count);
+        for (var i = 0; i < entries.Count; i++)
+        {
+            var entry = entries[i];
+            var isBranchHead = !entry.IsUncommitted
+                && !entry.IsIncoming
+                && _loadedBranchHeadSha is not null
+                && string.Equals(entry.FullSha, _loadedBranchHeadSha, StringComparison.Ordinal);
+            var isOutgoing = !entry.IsUncommitted
+                && !entry.IsIncoming
+                && _loadedOutgoingShas.Contains(entry.FullSha);
+
+            items.Add(new CommitItemViewModel(
+                entry,
+                flatGraph[i],
+                isBranchHead,
+                _loadedActiveBranchName,
+                _loadedActiveUpstreamBranch,
+                isOutgoing,
+                _loadedLocalBranchNames,
+                _loadedTrackedUpstreamBranches));
+        }
+
+        return items;
+    }
+
+    private void ApplyCommitSearchLists(
+        IReadOnlyList<CommitItemViewModel> nextIncoming,
+        IReadOnlyList<CommitItemViewModel> nextLocal,
+        string? preserveCommitKey,
+        string? preserveFilePath)
+    {
+        var previousKey = ActiveSelectedCommit?.Key;
+        var targetKey = preserveCommitKey ?? previousKey;
+        CommitItemViewModel? nextActiveCommit;
+
+        _suppressCommitSelectionSideEffects = true;
+        try
+        {
+            IncomingCommits = nextIncoming;
+            Commits = nextLocal;
+
+            var matchedIncoming = targetKey is not null
+                ? IncomingCommits.FirstOrDefault(c => string.Equals(c.Key, targetKey, StringComparison.OrdinalIgnoreCase))
+                : null;
+
+            if (matchedIncoming is not null)
+            {
+                SelectedIncomingCommit = matchedIncoming;
+                SelectedCommit = null;
+                nextActiveCommit = matchedIncoming;
+            }
+            else
+            {
+                var matchedLocal = targetKey is not null
+                    ? Commits.FirstOrDefault(c => string.Equals(c.Key, targetKey, StringComparison.OrdinalIgnoreCase))
+                    : null;
+
+                if (matchedLocal is not null || Commits.Count > 0)
+                {
+                    SelectedIncomingCommit = null;
+                    SelectedCommit = matchedLocal ?? Commits.FirstOrDefault();
+                    nextActiveCommit = SelectedCommit;
+                }
+                else
+                {
+                    SelectedCommit = null;
+                    SelectedIncomingCommit = IncomingCommits.FirstOrDefault();
+                    nextActiveCommit = SelectedIncomingCommit;
+                }
+            }
+        }
+        finally
+        {
+            _suppressCommitSelectionSideEffects = false;
+        }
+
+        if (!string.Equals(previousKey, nextActiveCommit?.Key, StringComparison.OrdinalIgnoreCase))
+        {
+            _ = LoadFilesForSelectedCommitAsync(nextActiveCommit, silent: false, preserveFilePath: preserveFilePath);
         }
     }
 
@@ -2668,7 +3465,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             Repositories: Repositories.Select(r => r.Entry).ToList(),
             LastSelectedRepositoryPath: SelectedRepository?.RootPath,
             AutoRefreshEnabled: AutoRefreshEnabled,
-            IsDarkTheme: IsDarkTheme);
+            IsDarkTheme: IsDarkTheme,
+            PullUseRebase: _pullUseRebase);
 
         _store.Save(state);
     }
@@ -2685,6 +3483,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         _autoFetchTimer.Stop();
         CancelAndDispose(ref _refreshCts);
         CancelAndDispose(ref _commitsCts);
+        CancelAndDispose(ref _commitSearchCts);
         CancelAndDispose(ref _commitFilesCts);
         CancelAndDispose(ref _diffCts);
     }

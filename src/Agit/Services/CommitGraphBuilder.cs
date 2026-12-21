@@ -202,6 +202,34 @@ public static class CommitGraphBuilder
         return rows.Select(r => r with { MaxLaneCount = globalMaxLanes }).ToList();
     }
 
+    /// <summary>
+    /// Builds single-lane graph nodes without connecting edges (used for filtered/search results
+    /// where intermediate parent commits may not be visible).
+    /// </summary>
+    public static IReadOnlyList<CommitGraphRow> BuildFlat(IReadOnlyList<CommitEntry> commits)
+    {
+        if (commits.Count == 0)
+        {
+            return [];
+        }
+
+        var rows = new List<CommitGraphRow>(commits.Count);
+        foreach (var commit in commits)
+        {
+            rows.Add(new CommitGraphRow(
+                CommitLane: 0,
+                CommitColorIndex: 0,
+                MaxLaneCount: 1,
+                IsMerge: commit.IsMerge,
+                IsUncommitted: commit.IsUncommitted,
+                IsIncoming: commit.IsIncoming,
+                TopEdges: [],
+                BottomEdges: []));
+        }
+
+        return rows;
+    }
+
     private static int FindLaneExpecting(List<ActiveLane?> lanes, string sha)
     {
         for (var i = 0; i < lanes.Count; i++)

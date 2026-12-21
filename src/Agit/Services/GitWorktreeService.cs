@@ -300,6 +300,321 @@ public sealed class GitWorktreeService
         return GitWorktreeParser.ParseCommitLog(result.StandardOutput);
     }
 
+    public Task<IReadOnlyList<CommitEntry>> SearchCommitsAsync(
+        string worktreeOrRepoPath,
+        string query,
+        int limit = 200,
+        string? revision = null,
+        CancellationToken cancellationToken = default)
+    {
+        var targetRef = string.IsNullOrWhiteSpace(revision) ? "HEAD" : revision;
+        return SearchCommitsCoreAsync(
+            worktreeOrRepoPath,
+            query,
+            limit,
+            logRevisionArg: revision,
+            includeAncestorRef: targetRef,
+            excludeAncestorRef: null,
+            markIncoming: false,
+            cancellationToken);
+    }
+
+    public Task<IReadOnlyList<CommitEntry>> SearchIncomingCommitsAsync(
+        string worktreeOrRepoPath,
+        string localRef,
+        string upstreamRef,
+        string query,
+        int limit = 200,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(localRef) || string.IsNullOrWhiteSpace(upstreamRef))
+        {
+            return Task.FromResult<IReadOnlyList<CommitEntry>>([]);
+        }
+
+        return SearchCommitsCoreAsync(
+            worktreeOrRepoPath,
+            query,
+            limit,
+            logRevisionArg: $"{localRef}..{upstreamRef}",
+            includeAncestorRef: upstreamRef,
+            excludeAncestorRef: localRef,
+            markIncoming: true,
+            cancellationToken);
+    }
+
+    private async Task<IReadOnlyList<CommitEntry>> SearchCommitsCoreAsync(
+        string worktreeOrRepoPath,
+        string query,
+        int limit,
+        string? logRevisionArg,
+        string includeAncestorRef,
+        string? excludeAncestorRef,
+        bool markIncoming,
+        CancellationToken cancellationToken)
+    {
+        var parsed = CommitSearchHelper.Parse(query);
+        if (parsed.IsEmpty)
+        {
+            return [];
+        }
+
+        const string commitFormat = "--format=%H%x1f%h%x1f%s%x1f%an%x1f%cI%x1f%D%x1f%P%x1f%b%x1e";
+        var pathspecs = parsed.FileTerms
+            .Select(CommitSearchHelper.BuildGitPathspec)
+            .Where(p => p.Length > 0)
+            .ToList();
+
+        Task<IReadOnlyList<CommitEntry>> RunLogQueryAsync(
+            IReadOnlyList<string> grepTerms,
+            IReadOnlyList<string> authorTerms)
+        {
+            var args = new List<string>
+            {
+                "log",
+                "--topo-order",
+                "--decorate=full",
+                "--fixed-strings",
+                "-i",
+                "-n",
+                limit.ToString(CultureInfo.InvariantCulture),
+                commitFormat
+            };
+
+            if (grepTerms.Count > 1)
+            {
+                args.Add("--all-match");
+            }
+
+            foreach (var grep in grepTerms)
+            {
+                args.Add($"--grep={grep}");
+            }
+
+            foreach (var author in authorTerms)
+            {
+                args.Add($"--author={author}");
+            }
+
+            if (!string.IsNullOrWhiteSpace(logRevisionArg))
+            {
+                args.Add(logRevisionArg);
+            }
+
+            if (pathspecs.Count > 0)
+            {
+                args.Add("--");
+                args.AddRange(pathspecs);
+            }
+
+            return RunCommitLogAsync(worktreeOrRepoPath, args, cancellationToken);
+        }
+
+        var tasks = new List<Task<IReadOnlyList<CommitEntry>>>();
+
+        if (parsed.HasShaFilters)
+        {
+            tasks.Add(ResolveShaCommitsInRangeAsync(
+                worktreeOrRepoPath,
+                parsed.ShaTerms[0],
+                includeAncestorRef,
+                excludeAncestorRef,
+                pathspecs,
+                commitFormat,
+                cancellationToken));
+        }
+        else if (parsed.FreeTerms.Count == 0)
+        {
+            // Only author: and/or file: filters specified.
+            var firstAuthor = parsed.AuthorTerms.Count > 0 ? new[] { parsed.AuthorTerms[0] } : Array.Empty<string>();
+            tasks.Add(RunLogQueryAsync([], firstAuthor));
+        }
+        else
+        {
+            var explicitAuthor = parsed.AuthorTerms.Count > 0 ? new[] { parsed.AuthorTerms[0] } : Array.Empty<string>();
+
+            // 1. Match all free terms against commit messages (subject + body).
+            tasks.Add(RunLogQueryAsync(parsed.FreeTerms, explicitAuthor));
+
+            // 2. Match free terms against author (when no explicit author: filter was given).
+            if (!parsed.HasAuthorFilters)
+            {
+                if (parsed.FreeTerms.Count == 1)
+                {
+                    tasks.Add(RunLogQueryAsync([], parsed.FreeTerms));
+                }
+                else
+                {
+                    // Support combinations like "alice modal" or "modal alice" or multi-word author "john doe".
+                    var authorCandidateCount = Math.Min(parsed.FreeTerms.Count, 3);
+                    for (var i = 0; i < authorCandidateCount; i++)
+                    {
+                        var candidateAuthor = parsed.FreeTerms[i];
+                        var otherTerms = parsed.FreeTerms.Where((_, idx) => idx != i).ToArray();
+                        tasks.Add(RunLogQueryAsync(otherTerms, [candidateAuthor]));
+                    }
+
+                    tasks.Add(RunLogQueryAsync([], [parsed.FreeTerms[0]]));
+                }
+            }
+
+            // 3. Match potential SHA prefixes against commits reachable in the target range.
+            foreach (var term in parsed.FreeTerms)
+            {
+                if (CommitSearchHelper.IsPotentialSha(term))
+                {
+                    tasks.Add(ResolveShaCommitsInRangeAsync(
+                        worktreeOrRepoPath,
+                        term,
+                        includeAncestorRef,
+                        excludeAncestorRef,
+                        pathspecs,
+                        commitFormat,
+                        cancellationToken));
+                }
+            }
+        }
+
+        var batches = await Task.WhenAll(tasks).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var merged = new List<(CommitEntry Entry, int Order)>();
+        var order = 0;
+
+        foreach (var batch in batches)
+        {
+            foreach (var entry in batch)
+            {
+                if (!seen.Add(entry.FullSha))
+                {
+                    continue;
+                }
+
+                if (!CommitSearchHelper.MatchesEntry(entry, parsed))
+                {
+                    continue;
+                }
+
+                var finalEntry = markIncoming ? entry with { IsIncoming = true } : entry;
+                merged.Add((finalEntry, order++));
+            }
+        }
+
+        return merged
+            .OrderByDescending(x => x.Entry.Date ?? DateTimeOffset.MinValue)
+            .ThenBy(x => x.Order)
+            .Take(limit)
+            .Select(x => x.Entry)
+            .ToList();
+    }
+
+    private async Task<IReadOnlyList<CommitEntry>> RunCommitLogAsync(
+        string worktreeOrRepoPath,
+        IReadOnlyList<string> args,
+        CancellationToken cancellationToken)
+    {
+        var result = await _git.RunAsync(worktreeOrRepoPath, args, cancellationToken).ConfigureAwait(false);
+        if (!result.IsSuccess || string.IsNullOrWhiteSpace(result.StandardOutput))
+        {
+            return [];
+        }
+
+        return GitWorktreeParser.ParseCommitLog(result.StandardOutput);
+    }
+
+    private async Task<IReadOnlyList<CommitEntry>> ResolveShaCommitsInRangeAsync(
+        string worktreeOrRepoPath,
+        string shaPrefix,
+        string includeAncestorRef,
+        string? excludeAncestorRef,
+        IReadOnlyList<string> pathspecs,
+        string commitFormat,
+        CancellationToken cancellationToken)
+    {
+        if (!CommitSearchHelper.IsPotentialSha(shaPrefix))
+        {
+            return [];
+        }
+
+        var disambiguate = await _git.RunAsync(
+            worktreeOrRepoPath,
+            ["rev-parse", $"--disambiguate={shaPrefix}"],
+            cancellationToken).ConfigureAwait(false);
+
+        if (!disambiguate.IsSuccess || string.IsNullOrWhiteSpace(disambiguate.StandardOutput))
+        {
+            return [];
+        }
+
+        var candidates = disambiguate.StandardOutput
+            .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
+            .Select(s => s.Trim())
+            .Where(s => s.Length >= 7)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(20)
+            .ToList();
+
+        if (candidates.Count == 0)
+        {
+            return [];
+        }
+
+        var matchingShas = new List<string>();
+        foreach (var sha in candidates)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            // Verify this object is a commit reachable from includeAncestorRef.
+            var includeRes = await _git.RunAsync(
+                worktreeOrRepoPath,
+                ["merge-base", "--is-ancestor", $"{sha}^{{commit}}", includeAncestorRef],
+                cancellationToken).ConfigureAwait(false);
+
+            if (!includeRes.IsSuccess)
+            {
+                continue;
+            }
+
+            if (!string.IsNullOrWhiteSpace(excludeAncestorRef))
+            {
+                var excludeRes = await _git.RunAsync(
+                    worktreeOrRepoPath,
+                    ["merge-base", "--is-ancestor", $"{sha}^{{commit}}", excludeAncestorRef],
+                    cancellationToken).ConfigureAwait(false);
+
+                if (excludeRes.IsSuccess)
+                {
+                    continue;
+                }
+            }
+
+            matchingShas.Add(sha);
+        }
+
+        if (matchingShas.Count == 0)
+        {
+            return [];
+        }
+
+        var args = new List<string>
+        {
+            "log",
+            "--no-walk=sorted",
+            "--decorate=full",
+            commitFormat
+        };
+        args.AddRange(matchingShas);
+
+        if (pathspecs.Count > 0)
+        {
+            args.Add("--");
+            args.AddRange(pathspecs);
+        }
+
+        return await RunCommitLogAsync(worktreeOrRepoPath, args, cancellationToken).ConfigureAwait(false);
+    }
+
     public async Task<IReadOnlyList<CommitEntry>> GetIncomingCommitsAsync(
         string worktreeOrRepoPath,
         string localRef,
@@ -407,11 +722,12 @@ public sealed class GitWorktreeService
 
     public async Task<GitCommandResult> PullWorktreeAsync(
         string worktreePath,
+        bool rebase = false,
         CancellationToken cancellationToken = default)
     {
         return await _git.RunAsync(
             worktreePath,
-            ["pull"],
+            ["pull", rebase ? "--rebase" : "--no-rebase"],
             cancellationToken,
             timeoutMs: 60000,
             isReadOnly: false);
@@ -421,11 +737,12 @@ public sealed class GitWorktreeService
         string repoPath,
         string branchName,
         string? checkedOutWorktreePath = null,
+        bool rebase = false,
         CancellationToken cancellationToken = default)
     {
         if (!string.IsNullOrWhiteSpace(checkedOutWorktreePath) && Directory.Exists(checkedOutWorktreePath))
         {
-            return await PullWorktreeAsync(checkedOutWorktreePath, cancellationToken);
+            return await PullWorktreeAsync(checkedOutWorktreePath, rebase, cancellationToken);
         }
 
         var remoteRes = await _git.RunAsync(repoPath, ["config", "--get", $"branch.{branchName}.remote"], cancellationToken);
@@ -447,18 +764,305 @@ public sealed class GitWorktreeService
             ? mergeRef[headsPrefix.Length..]
             : mergeRef;
 
-        // Atomically update remote-tracking ref and fast-forward the non-checked-out local branch.
-        return await _git.RunAsync(
+        var remoteTrackingRef = $"refs/remotes/{remote}/{remoteBranch}";
+
+        // 1. Update the remote-tracking ref first (never fails on diverged local branch).
+        var fetchRes = await _git.RunAsync(
             repoPath,
             [
                 "fetch",
                 remote,
-                $"+refs/heads/{remoteBranch}:refs/remotes/{remote}/{remoteBranch}",
-                $"refs/heads/{remoteBranch}:refs/heads/{branchName}"
+                $"+refs/heads/{remoteBranch}:{remoteTrackingRef}"
             ],
             cancellationToken,
             timeoutMs: 60000,
             isReadOnly: false);
+
+        if (!fetchRes.IsSuccess)
+        {
+            return fetchRes;
+        }
+
+        // 2. Integrate remote-tracking ref into local branch in memory (fast-forward, merge-tree, or replay).
+        return await IntegrateLocalBranchInMemoryAsync(
+            repoPath,
+            branchName,
+            remoteTrackingRef,
+            $"{remote}/{remoteBranch}",
+            rebase,
+            cancellationToken);
+    }
+
+    public async Task<GitCommandResult> IntegrateLocalBranchInMemoryAsync(
+        string repoPath,
+        string branchName,
+        string upstreamRef,
+        string upstreamDisplayName,
+        bool rebase,
+        CancellationToken cancellationToken = default)
+    {
+        var localRef = $"refs/heads/{branchName}";
+
+        var localShaRes = await _git.RunAsync(repoPath, ["rev-parse", "--verify", $"{localRef}^{{commit}}"], cancellationToken);
+        if (!localShaRes.IsSuccess || string.IsNullOrWhiteSpace(localShaRes.StandardOutput))
+        {
+            return new GitCommandResult(-1, string.Empty, $"Local branch \"{branchName}\" could not be resolved.");
+        }
+
+        var upstreamShaRes = await _git.RunAsync(repoPath, ["rev-parse", "--verify", $"{upstreamRef}^{{commit}}"], cancellationToken);
+        if (!upstreamShaRes.IsSuccess || string.IsNullOrWhiteSpace(upstreamShaRes.StandardOutput))
+        {
+            return new GitCommandResult(-1, string.Empty, $"Upstream ref \"{upstreamDisplayName}\" could not be resolved.");
+        }
+
+        var localSha = localShaRes.StandardOutput.Trim();
+        var upstreamSha = upstreamShaRes.StandardOutput.Trim();
+
+        if (string.Equals(localSha, upstreamSha, StringComparison.OrdinalIgnoreCase))
+        {
+            return new GitCommandResult(0, "Already up to date.", string.Empty);
+        }
+
+        // Check if upstream is already contained in local (strictly ahead).
+        var upstreamIsAncestor = await _git.RunAsync(
+            repoPath,
+            ["merge-base", "--is-ancestor", upstreamSha, localSha],
+            cancellationToken);
+        if (upstreamIsAncestor.IsSuccess)
+        {
+            return new GitCommandResult(0, "Already up to date.", string.Empty);
+        }
+
+        // Fast-forward if local is a direct ancestor of upstream.
+        var localIsAncestor = await _git.RunAsync(
+            repoPath,
+            ["merge-base", "--is-ancestor", localSha, upstreamSha],
+            cancellationToken);
+        if (localIsAncestor.IsSuccess)
+        {
+            var ffRes = await _git.RunAsync(
+                repoPath,
+                ["update-ref", "-m", $"pull: Fast-forward to {upstreamDisplayName}", localRef, upstreamSha, localSha],
+                cancellationToken,
+                isReadOnly: false);
+
+            return ffRes.IsSuccess
+                ? new GitCommandResult(0, $"Fast-forwarded {branchName} to {upstreamSha[..Math.Min(7, upstreamSha.Length)]}.", string.Empty)
+                : ffRes;
+        }
+
+        // Diverged branch: perform conflict-free in-memory rebase or merge without touching any worktree.
+        return rebase
+            ? await RebaseLocalBranchInMemoryAsync(repoPath, branchName, localRef, localSha, upstreamSha, upstreamDisplayName, cancellationToken)
+            : await MergeLocalBranchInMemoryAsync(repoPath, branchName, localRef, localSha, upstreamSha, upstreamDisplayName, cancellationToken);
+    }
+
+    private async Task<GitCommandResult> MergeLocalBranchInMemoryAsync(
+        string repoPath,
+        string branchName,
+        string localRef,
+        string localSha,
+        string upstreamSha,
+        string upstreamDisplayName,
+        CancellationToken cancellationToken)
+    {
+        var mergeTreeRes = await _git.RunAsync(
+            repoPath,
+            ["merge-tree", "--write-tree", "--name-only", localSha, upstreamSha],
+            cancellationToken,
+            timeoutMs: 60000,
+            isReadOnly: false);
+
+        if (mergeTreeRes.ExitCode == 1)
+        {
+            var conflictFiles = ParseMergeTreeConflictFiles(mergeTreeRes.StandardOutput);
+            var conflictDetail = FormatInMemoryConflictError("merge", branchName, conflictFiles);
+            return new GitCommandResult(1, string.Empty, conflictDetail);
+        }
+
+        if (!mergeTreeRes.IsSuccess)
+        {
+            return new GitCommandResult(
+                mergeTreeRes.ExitCode,
+                string.Empty,
+                string.IsNullOrWhiteSpace(mergeTreeRes.CombinedError)
+                    ? "In-memory merge failed (requires Git 2.38+)."
+                    : mergeTreeRes.CombinedError);
+        }
+
+        var treeSha = mergeTreeRes.StandardOutput
+            .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
+            .FirstOrDefault()?.Trim();
+
+        if (string.IsNullOrWhiteSpace(treeSha))
+        {
+            return new GitCommandResult(-1, string.Empty, "git merge-tree did not return a tree hash.");
+        }
+
+        var commitMsg = $"Merge remote-tracking branch '{upstreamDisplayName}' into {branchName}";
+        var commitTreeRes = await _git.RunAsync(
+            repoPath,
+            ["commit-tree", treeSha, "-p", localSha, "-p", upstreamSha, "-m", commitMsg],
+            cancellationToken,
+            isReadOnly: false);
+
+        if (!commitTreeRes.IsSuccess || string.IsNullOrWhiteSpace(commitTreeRes.StandardOutput))
+        {
+            return new GitCommandResult(
+                commitTreeRes.ExitCode,
+                string.Empty,
+                string.IsNullOrWhiteSpace(commitTreeRes.CombinedError)
+                    ? "Failed to create merge commit."
+                    : commitTreeRes.CombinedError);
+        }
+
+        var newCommitSha = commitTreeRes.StandardOutput.Trim();
+        var updateRes = await _git.RunAsync(
+            repoPath,
+            ["update-ref", "-m", $"pull: Merge {upstreamDisplayName} (in-memory)", localRef, newCommitSha, localSha],
+            cancellationToken,
+            isReadOnly: false);
+
+        return updateRes.IsSuccess
+            ? new GitCommandResult(0, $"Merged {upstreamDisplayName} into {branchName} (in-memory).", string.Empty)
+            : updateRes;
+    }
+
+    private async Task<GitCommandResult> RebaseLocalBranchInMemoryAsync(
+        string repoPath,
+        string branchName,
+        string localRef,
+        string localSha,
+        string upstreamSha,
+        string upstreamDisplayName,
+        CancellationToken cancellationToken)
+    {
+        var replayRes = await _git.RunAsync(
+            repoPath,
+            ["replay", "--onto", upstreamSha, $"{upstreamSha}..{localRef}"],
+            cancellationToken,
+            timeoutMs: 60000,
+            isReadOnly: false);
+
+        if (replayRes.ExitCode == 1 && string.IsNullOrWhiteSpace(replayRes.StandardError))
+        {
+            // git replay exits with code 1 and empty stderr on merge conflicts.
+            // Probe merge-tree to list conflicting files if possible.
+            IReadOnlyList<string> conflictFiles = [];
+            var probeRes = await _git.RunAsync(
+                repoPath,
+                ["merge-tree", "--write-tree", "--name-only", localSha, upstreamSha],
+                cancellationToken);
+            if (probeRes.ExitCode == 1)
+            {
+                conflictFiles = ParseMergeTreeConflictFiles(probeRes.StandardOutput);
+            }
+
+            return new GitCommandResult(1, string.Empty, FormatInMemoryConflictError("rebase", branchName, conflictFiles));
+        }
+
+        if (!replayRes.IsSuccess)
+        {
+            var err = replayRes.CombinedError;
+            if (err.Contains("is not a git command", StringComparison.OrdinalIgnoreCase))
+            {
+                err = "In-memory rebase requires Git 2.44+ (git replay). Uncheck Rebase to use in-memory merge, or open this branch in a worktree.";
+            }
+
+            return new GitCommandResult(
+                replayRes.ExitCode,
+                string.Empty,
+                string.IsNullOrWhiteSpace(err) ? "In-memory rebase failed." : err);
+        }
+
+        var expectedPrefix = $"update {localRef} ";
+        string? newCommitSha = null;
+        foreach (var rawLine in replayRes.StandardOutput.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            var line = rawLine.Trim();
+            if (line.StartsWith(expectedPrefix, StringComparison.Ordinal))
+            {
+                var rest = line[expectedPrefix.Length..].Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                if (rest.Length >= 1)
+                {
+                    newCommitSha = rest[0].Trim();
+                    break;
+                }
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(newCommitSha))
+        {
+            return new GitCommandResult(
+                -1,
+                string.Empty,
+                $"git replay did not produce an update for \"{branchName}\".");
+        }
+
+        var updateRes = await _git.RunAsync(
+            repoPath,
+            ["update-ref", "-m", $"pull: Rebase onto {upstreamDisplayName} (in-memory)", localRef, newCommitSha, localSha],
+            cancellationToken,
+            isReadOnly: false);
+
+        return updateRes.IsSuccess
+            ? new GitCommandResult(0, $"Rebased {branchName} onto {upstreamDisplayName} (in-memory).", string.Empty)
+            : updateRes;
+    }
+
+    private static IReadOnlyList<string> ParseMergeTreeConflictFiles(string mergeTreeStdout)
+    {
+        if (string.IsNullOrWhiteSpace(mergeTreeStdout))
+        {
+            return [];
+        }
+
+        var lines = mergeTreeStdout.Replace("\r\n", "\n").Split('\n');
+        var files = new List<string>();
+        // Line 0 is the written tree SHA; lines 1..first-empty-line are conflicting file paths (--name-only).
+        for (var i = 1; i < lines.Length; i++)
+        {
+            var line = lines[i].Trim();
+            if (line.Length == 0)
+            {
+                break;
+            }
+
+            files.Add(line);
+        }
+
+        return files;
+    }
+
+    private static string FormatInMemoryConflictError(
+        string operation,
+        string branchName,
+        IReadOnlyList<string> conflictFiles)
+    {
+        var sb = new StringBuilder();
+        sb.Append($"Cannot {operation} \"{branchName}\" in memory due to merge conflicts");
+
+        if (conflictFiles.Count > 0)
+        {
+            sb.AppendLine(" in:");
+            foreach (var file in conflictFiles.Take(12))
+            {
+                sb.AppendLine($"  • {file}");
+            }
+
+            if (conflictFiles.Count > 12)
+            {
+                sb.AppendLine($"  … and {conflictFiles.Count - 12} more file(s)");
+            }
+        }
+        else
+        {
+            sb.AppendLine(".");
+        }
+
+        sb.AppendLine();
+        sb.Append("No changes were applied. Use Checkout → + New Worktree... to open this branch and resolve conflicts.");
+        return sb.ToString();
     }
 
     public async Task<GitCommandResult> PushWorktreeAsync(
@@ -546,7 +1150,7 @@ public sealed class GitWorktreeService
             isReadOnly: false);
     }
 
-    private async Task<string?> GetDefaultRemoteAsync(
+    public async Task<string?> GetDefaultRemoteAsync(
         string worktreeOrRepoPath,
         CancellationToken cancellationToken = default)
     {

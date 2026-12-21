@@ -8,6 +8,10 @@ public sealed record ConfirmActionOutcome(bool Success, string? Error = null, bo
 public sealed partial class ConfirmActionViewModel : ViewModelBase
 {
     private readonly Func<bool, Task<ConfirmActionOutcome>>? _executeAsync;
+    private readonly string _confirmButtonText;
+    private readonly Func<bool, string>? _confirmButtonTextFactory;
+    private readonly string? _commandPreview;
+    private readonly Func<bool, string>? _commandPreviewFactory;
 
     public string Title { get; }
     public string Message { get; }
@@ -16,11 +20,16 @@ public sealed partial class ConfirmActionViewModel : ViewModelBase
     public bool DetailIsMonospace { get; }
     public string? CheckboxLabel { get; }
     public bool HasCheckbox => !string.IsNullOrWhiteSpace(CheckboxLabel);
-    public string ConfirmButtonText { get; }
+    public string ConfirmButtonText => _confirmButtonTextFactory?.Invoke(IsCheckboxChecked) ?? _confirmButtonText;
+    public string? CommandPreview => _commandPreviewFactory?.Invoke(IsCheckboxChecked) ?? _commandPreview;
+    public bool HasCommandPreview => !string.IsNullOrWhiteSpace(CommandPreview);
     public bool IsDestructive { get; }
     public bool ShowCancelButton { get; }
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ConfirmButtonText))]
+    [NotifyPropertyChangedFor(nameof(CommandPreview))]
+    [NotifyPropertyChangedFor(nameof(HasCommandPreview))]
     private bool _isCheckboxChecked;
 
     [ObservableProperty]
@@ -44,7 +53,10 @@ public sealed partial class ConfirmActionViewModel : ViewModelBase
         string confirmButtonText = "OK",
         bool isDestructive = false,
         bool showCancelButton = true,
-        Func<bool, Task<ConfirmActionOutcome>>? executeAsync = null)
+        Func<bool, Task<ConfirmActionOutcome>>? executeAsync = null,
+        Func<bool, string>? confirmButtonTextFactory = null,
+        string? commandPreview = null,
+        Func<bool, string>? commandPreviewFactory = null)
     {
         Title = title;
         Message = message;
@@ -52,7 +64,10 @@ public sealed partial class ConfirmActionViewModel : ViewModelBase
         DetailIsMonospace = detailIsMonospace;
         CheckboxLabel = checkboxLabel;
         _isCheckboxChecked = initialCheckboxChecked;
-        ConfirmButtonText = confirmButtonText;
+        _confirmButtonText = confirmButtonText;
+        _confirmButtonTextFactory = confirmButtonTextFactory;
+        _commandPreview = commandPreview;
+        _commandPreviewFactory = commandPreviewFactory;
         IsDestructive = isDestructive;
         ShowCancelButton = showCancelButton;
         _executeAsync = executeAsync;
