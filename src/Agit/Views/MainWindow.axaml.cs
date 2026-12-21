@@ -1,0 +1,374 @@
+using System.ComponentModel;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Input.Platform;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Platform.Storage;
+using Avalonia.VisualTree;
+using Agit.ViewModels;
+
+namespace Agit.Views;
+
+public sealed partial class MainWindow : Window
+{
+    private bool _initialized;
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        Opened += OnWindowOpened;
+        PropertyChanged += OnWindowPropertyChanged;
+    }
+
+    private void OnWindowPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property == OffScreenMarginProperty || e.Property == WindowStateProperty)
+        {
+            var isMaximized = WindowState == WindowState.Maximized;
+            RootGrid.Margin = isMaximized
+                ? OffScreenMargin
+                : new Thickness(0);
+
+            MaximizeRestoreButton.Content = isMaximized ? "❐" : "☐";
+            ToolTip.SetTip(MaximizeRestoreButton, isMaximized ? "Restore" : "Maximize");
+        }
+    }
+
+    private void OnMinimizeClick(object? sender, RoutedEventArgs e)
+    {
+        WindowState = WindowState.Minimized;
+    }
+
+    private void OnMaximizeRestoreClick(object? sender, RoutedEventArgs e)
+    {
+        WindowState = WindowState == WindowState.Maximized
+            ? WindowState.Normal
+            : WindowState.Maximized;
+    }
+
+    private void OnCloseClick(object? sender, RoutedEventArgs e)
+    {
+        Close();
+    }
+
+    private void OnTitleBarPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        {
+            return;
+        }
+
+        if (IsInteractiveTitleBarElement(e.Source as Visual))
+        {
+            return;
+        }
+
+        BeginMoveDrag(e);
+    }
+
+    private void OnTitleBarDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        if (IsInteractiveTitleBarElement(e.Source as Visual))
+        {
+            return;
+        }
+
+        WindowState = WindowState == WindowState.Maximized
+            ? WindowState.Normal
+            : WindowState.Maximized;
+    }
+
+    private static bool IsInteractiveTitleBarElement(Visual? source)
+    {
+        for (var current = source; current is not null; current = current.GetVisualParent())
+        {
+            if (current is Button or TextBox or ScrollBar)
+            {
+                return true;
+            }
+
+            if (current is Border border && border.Classes.Contains("project-tab"))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private async void OnWindowOpened(object? sender, EventArgs e)
+    {
+        if (_initialized || DataContext is not MainWindowViewModel vm)
+        {
+            return;
+        }
+
+        _initialized = true;
+
+        vm.PickFolderAsync = async () =>
+        {
+            var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+            {
+                Title = "Select Git Repository or Workspace Folder",
+                AllowMultiple = false
+            });
+
+            return folders.FirstOrDefault()?.TryGetLocalPath();
+        };
+
+        vm.CopyToClipboardAsync = async text =>
+        {
+            if (Clipboard is not null)
+            {
+                await Clipboard.SetTextAsync(text);
+            }
+        };
+
+        vm.ShowCreateWorktreeDialogAsync = async createVm =>
+        {
+            var dialog = new CreateWorktreeWindow
+            {
+                DataContext = createVm
+            };
+
+            return await dialog.ShowDialog<string?>(this);
+        };
+
+        vm.ShowCommitDetailsDialogAsync = async detailsVm =>
+        {
+            var dialog = new CommitDetailsWindow
+            {
+                DataContext = detailsVm
+            };
+
+            await dialog.ShowDialog(this);
+        };
+
+        await vm.InitializeAsync();
+    }
+
+    private void OnProjectTabPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed &&
+            sender is Control { DataContext: RepositoryItemViewModel repo } &&
+            DataContext is MainWindowViewModel vm)
+        {
+            vm.SelectRepositoryCommand.Execute(repo);
+            e.Handled = true;
+        }
+    }
+
+    private void OnOpenProjectInExplorerClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Control { DataContext: RepositoryItemViewModel repo } &&
+            DataContext is MainWindowViewModel vm)
+        {
+            vm.OpenRepositoryInExplorerCommand.Execute(repo);
+        }
+    }
+
+    private void OnCopyProjectPathClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Control { DataContext: RepositoryItemViewModel repo } &&
+            DataContext is MainWindowViewModel vm)
+        {
+            vm.CopyRepositoryPathCommand.Execute(repo);
+        }
+    }
+
+    private void OnCloseProjectTabClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Control { DataContext: RepositoryItemViewModel repo } &&
+            DataContext is MainWindowViewModel vm)
+        {
+            vm.RemoveRepositoryCommand.Execute(repo);
+        }
+    }
+
+    private void OnLocalBranchContextMenuOpening(object? sender, CancelEventArgs e)
+    {
+        if (sender is not ContextMenu menu ||
+            menu.DataContext is not LocalBranchItemViewModel branch ||
+            DataContext is not MainWindowViewModel vm)
+        {
+            e.Cancel = true;
+            return;
+        }
+
+        menu.Items.Clear();
+
+        var worktrees = vm.AllWorktrees
+            .Where(w => !w.IsBare && w.DirectoryExists)
+            .ToList();
+
+        // 1. Checkout > [worktrees]
+        var checkoutMenu = new MenuItem { Header = "Checkout" };
+        if (worktrees.Count == 0)
+        {
+            checkoutMenu.Items.Add(new MenuItem { Header = "(no worktrees)", IsEnabled = false });
+        }
+        else
+        {
+            foreach (var wt in worktrees)
+            {
+                var isAlreadyHere = !wt.IsDetached &&
+                                    wt.BranchName.Equals(branch.Name, StringComparison.Ordinal);
+                var isCheckedOutElsewhere = branch.IsCheckedOutInWorktree &&
+                                            !isAlreadyHere &&
+                                            !string.IsNullOrWhiteSpace(branch.CheckedOutWorktreePath) &&
+                                            Directory.Exists(branch.CheckedOutWorktreePath);
+
+                var suffix = isAlreadyHere ? "✓ current" : null;
+                var item = new MenuItem
+                {
+                    Header = BuildWorktreeMenuHeader(wt, suffix),
+                    IsEnabled = !isAlreadyHere && !isCheckedOutElsewhere
+                };
+
+                if (isCheckedOutElsewhere)
+                {
+                    ToolTip.SetTip(item, $"Branch \"{branch.Name}\" is already checked out in \"{branch.CheckedOutWorktreeAlias}\"");
+                }
+
+                var targetWt = wt;
+                item.Click += (_, _) => _ = vm.CheckoutBranchInWorktreeAsync(branch, targetWt);
+                checkoutMenu.Items.Add(item);
+            }
+        }
+
+        menu.Items.Add(checkoutMenu);
+
+        // 2. Merge > [worktrees]
+        var mergeMenu = new MenuItem { Header = "Merge" };
+        if (worktrees.Count == 0)
+        {
+            mergeMenu.Items.Add(new MenuItem { Header = "(no worktrees)", IsEnabled = false });
+        }
+        else
+        {
+            foreach (var wt in worktrees)
+            {
+                var isSameBranch = !wt.IsDetached &&
+                                   wt.BranchName.Equals(branch.Name, StringComparison.Ordinal);
+
+                var suffix = isSameBranch ? "same branch" : null;
+                var item = new MenuItem
+                {
+                    Header = BuildWorktreeMenuHeader(wt, suffix),
+                    IsEnabled = !isSameBranch
+                };
+
+                var targetWt = wt;
+                item.Click += (_, _) => _ = vm.MergeBranchIntoWorktreeAsync(branch, targetWt);
+                mergeMenu.Items.Add(item);
+            }
+        }
+
+        menu.Items.Add(mergeMenu);
+
+        // 3. Delete
+        menu.Items.Add(new Separator());
+
+        var deleteItem = new MenuItem();
+        if (branch.IsCheckedOutInWorktree)
+        {
+            deleteItem.Header = $"Delete (in {branch.CheckedOutWorktreeAlias})";
+            deleteItem.IsEnabled = false;
+            ToolTip.SetTip(deleteItem, $"Cannot delete branch while checked out in \"{branch.CheckedOutWorktreeAlias}\"");
+        }
+        else
+        {
+            deleteItem.Header = "Delete";
+            deleteItem.Foreground = new SolidColorBrush(Color.Parse("#DC2626"));
+            deleteItem.Click += (_, _) => vm.RequestDeleteLocalBranchCommand.Execute(branch);
+        }
+
+        menu.Items.Add(deleteItem);
+    }
+
+    private StackPanel BuildWorktreeMenuHeader(WorktreeItemViewModel wt, string? statusSuffix)
+    {
+        var primaryBrush = GetThemeBrush("PrimaryTextBrush", Brushes.Black);
+        var mutedBrush = GetThemeBrush("MutedTextBrush", Brushes.Gray);
+        var accentBrush = GetThemeBrush("AccentPillFgBrush", Brushes.DodgerBlue);
+        var dirtyBrush = GetThemeBrush("DirtyPillFgBrush", Brushes.DarkOrange);
+        var monoFont = TryGetThemeFont("MonoFont");
+
+        var panel = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+
+        panel.Children.Add(new TextBlock
+        {
+            Text = wt.WorktreeAlias,
+            FontWeight = FontWeight.SemiBold,
+            Foreground = primaryBrush,
+            VerticalAlignment = VerticalAlignment.Center
+        });
+
+        panel.Children.Add(new TextBlock
+        {
+            Text = "—",
+            Foreground = mutedBrush,
+            VerticalAlignment = VerticalAlignment.Center
+        });
+
+        var branchText = new TextBlock
+        {
+            Text = wt.BranchName,
+            Foreground = accentBrush,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        if (monoFont is not null)
+        {
+            branchText.FontFamily = monoFont;
+            branchText.FontSize = 12;
+        }
+        panel.Children.Add(branchText);
+
+        if (wt.IsDirty)
+        {
+            panel.Children.Add(new TextBlock
+            {
+                Text = $"• {wt.TotalChanges}",
+                FontSize = 11,
+                Foreground = dirtyBrush,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+        }
+
+        if (!string.IsNullOrWhiteSpace(statusSuffix))
+        {
+            panel.Children.Add(new TextBlock
+            {
+                Text = $"({statusSuffix})",
+                FontSize = 11,
+                Foreground = mutedBrush,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+        }
+
+        return panel;
+    }
+
+    private IBrush GetThemeBrush(string key, IBrush fallback)
+    {
+        return this.TryFindResource(key, ActualThemeVariant, out var value) && value is IBrush brush
+            ? brush
+            : fallback;
+    }
+
+    private FontFamily? TryGetThemeFont(string key)
+    {
+        return this.TryFindResource(key, ActualThemeVariant, out var value) && value is FontFamily font
+            ? font
+            : null;
+    }
+}

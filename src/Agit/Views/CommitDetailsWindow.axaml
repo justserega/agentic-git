@@ -1,0 +1,413 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Agit.ViewModels"
+        x:Class="Agit.Views.CommitDetailsWindow"
+        x:DataType="vm:CommitDetailsViewModel"
+        Title="{Binding WindowTitle}"
+        Icon="avares://Agit/Assets/Agit.ico"
+        Width="680"
+        Height="620"
+        MinWidth="540"
+        MinHeight="440"
+        ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner"
+        WindowDecorations="BorderOnly"
+        ExtendClientAreaToDecorationsHint="True"
+        ExtendClientAreaTitleBarHeightHint="-1"
+        Background="{DynamicResource CardBackgroundBrush}">
+
+  <Window.KeyBindings>
+    <KeyBinding Gesture="Escape" Command="{Binding CloseCommand}" />
+  </Window.KeyBindings>
+
+  <Border BorderBrush="{DynamicResource SubtleBorderBrush}"
+          BorderThickness="1">
+    <Grid RowDefinitions="Auto,*,Auto">
+
+      <!-- Modal Title Bar -->
+      <Border Grid.Row="0"
+              Height="38"
+              Background="{DynamicResource TopBarBackgroundBrush}"
+              BorderBrush="{DynamicResource SubtleBorderBrush}"
+              BorderThickness="0,0,0,1"
+              Padding="14,0,0,0"
+              PointerPressed="OnHeaderPointerPressed">
+        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+          <Image Grid.Column="0"
+                 Source="avares://Agit/Assets/Agit.png"
+                 Width="18"
+                 Height="18"
+                 VerticalAlignment="Center"
+                 RenderOptions.BitmapInterpolationMode="HighQuality" />
+          <TextBlock Grid.Column="1"
+                     Text="{Binding WindowTitle}"
+                     Classes="mono"
+                     FontSize="13"
+                     FontWeight="SemiBold"
+                     VerticalAlignment="Center"
+                     Foreground="{DynamicResource PrimaryTextBrush}" />
+          <Button Grid.Column="2"
+                  Classes="caption-btn close"
+                  Height="37"
+                  Content="✕"
+                  ToolTip.Tip="Close (Esc)"
+                  Command="{Binding CloseCommand}" />
+        </Grid>
+      </Border>
+
+      <!-- Modal Content -->
+      <Grid Grid.Row="1">
+        <!-- Loading State -->
+        <StackPanel IsVisible="{Binding IsLoading}"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Spacing="8">
+          <ProgressBar IsIndeterminate="True" Width="180" Height="3" MinHeight="3" />
+          <TextBlock Text="Loading commit details..."
+                     HorizontalAlignment="Center"
+                     FontSize="12"
+                     Foreground="{DynamicResource SecondaryTextBrush}" />
+        </StackPanel>
+
+        <!-- Error State -->
+        <Border IsVisible="{Binding HasError}"
+                Margin="18"
+                VerticalAlignment="Center"
+                Background="{DynamicResource ErrorBannerBgBrush}"
+                BorderBrush="{DynamicResource ErrorBannerBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="14">
+          <TextBlock Text="{Binding ErrorMessage}"
+                     Foreground="{DynamicResource ErrorBannerFgBrush}"
+                     TextWrapping="Wrap" />
+        </Border>
+
+        <!-- Details Body -->
+        <ScrollViewer IsVisible="{Binding HasDetails}"
+                      VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Margin="18,16,18,16" Spacing="14">
+
+            <!-- Commit Subject & Full Message -->
+            <StackPanel Spacing="8">
+              <SelectableTextBlock Text="{Binding Details.Subject}"
+                                   FontSize="16"
+                                   FontWeight="Bold"
+                                   TextWrapping="Wrap"
+                                   Foreground="{DynamicResource PrimaryTextBrush}" />
+
+              <Border IsVisible="{Binding HasBody}"
+                      Background="{DynamicResource CardElevatedBrush}"
+                      BorderBrush="{DynamicResource SubtleBorderBrush}"
+                      BorderThickness="1"
+                      CornerRadius="6"
+                      Padding="11,9">
+                <SelectableTextBlock Text="{Binding Details.Body}"
+                                     FontFamily="{StaticResource MonoFont}"
+                                     FontSize="12"
+                                     TextWrapping="Wrap"
+                                     Foreground="{DynamicResource PrimaryTextBrush}" />
+              </Border>
+            </StackPanel>
+
+            <!-- Cherry-pick / Rebase / Committer!=Author Highlight Card -->
+            <Border IsVisible="{Binding ShowProvenanceCard}"
+                    Background="{DynamicResource IncomingPillBgBrush}"
+                    BorderBrush="{DynamicResource IncomingPillFgBrush}"
+                    BorderThickness="1"
+                    CornerRadius="7"
+                    Padding="12,9">
+              <StackPanel Spacing="5">
+                <TextBlock Text="{Binding ProvenanceTitle}"
+                           FontSize="12.5"
+                           FontWeight="Bold"
+                           Foreground="{DynamicResource IncomingPillFgBrush}" />
+                <TextBlock Text="{Binding ProvenanceSubtitle}"
+                           FontSize="12"
+                           TextWrapping="Wrap"
+                           Foreground="{DynamicResource PrimaryTextBrush}" />
+                <StackPanel IsVisible="{Binding HasCherryPickSha}"
+                            Orientation="Horizontal"
+                            Spacing="8"
+                            Margin="0,2,0,0">
+                  <TextBlock Text="Cherry-picked from:"
+                             FontSize="11.5"
+                             VerticalAlignment="Center"
+                             Foreground="{DynamicResource SecondaryTextBrush}" />
+                  <SelectableTextBlock Text="{Binding Details.CherryPickedFromSha}"
+                                       FontFamily="{StaticResource MonoFont}"
+                                       FontSize="11.5"
+                                       FontWeight="SemiBold"
+                                       VerticalAlignment="Center"
+                                       Foreground="{DynamicResource IncomingPillFgBrush}" />
+                  <Button Content="Copy"
+                          Padding="7,2"
+                          FontSize="11"
+                          Command="{Binding CopyTextCommand}"
+                          CommandParameter="{Binding Details.CherryPickedFromSha}" />
+                </StackPanel>
+              </StackPanel>
+            </Border>
+
+            <!-- Author & Committer Card -->
+            <Border Background="{DynamicResource CardElevatedBrush}"
+                    BorderBrush="{DynamicResource SubtleBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="7"
+                    Padding="12,10">
+              <Grid RowDefinitions="Auto,Auto,Auto,Auto" ColumnDefinitions="92,*" RowSpacing="6" ColumnSpacing="10">
+                <TextBlock Grid.Row="0" Grid.Column="0"
+                           Text="Author"
+                           FontSize="11.5"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource MutedTextBrush}" />
+                <SelectableTextBlock Grid.Row="0" Grid.Column="1"
+                                     Text="{Binding AuthorLine}"
+                                     FontSize="12"
+                                     FontWeight="SemiBold"
+                                     Foreground="{DynamicResource PrimaryTextBrush}" />
+
+                <TextBlock Grid.Row="1" Grid.Column="0"
+                           Text="Author date"
+                           FontSize="11.5"
+                           Foreground="{DynamicResource MutedTextBrush}" />
+                <SelectableTextBlock Grid.Row="1" Grid.Column="1"
+                                     Text="{Binding AuthorDateLine}"
+                                     FontFamily="{StaticResource MonoFont}"
+                                     FontSize="11.5"
+                                     Foreground="{DynamicResource SecondaryTextBrush}" />
+
+                <TextBlock Grid.Row="2" Grid.Column="0"
+                           Text="Committer"
+                           FontSize="11.5"
+                           FontWeight="SemiBold"
+                           Margin="0,4,0,0"
+                           Foreground="{DynamicResource MutedTextBrush}" />
+                <SelectableTextBlock Grid.Row="2" Grid.Column="1"
+                                     Text="{Binding CommitterLine}"
+                                     FontSize="12"
+                                     FontWeight="SemiBold"
+                                     Margin="0,4,0,0"
+                                     Foreground="{DynamicResource PrimaryTextBrush}" />
+
+                <TextBlock Grid.Row="3" Grid.Column="0"
+                           Text="Commit date"
+                           FontSize="11.5"
+                           Foreground="{DynamicResource MutedTextBrush}" />
+                <SelectableTextBlock Grid.Row="3" Grid.Column="1"
+                                     Text="{Binding CommitterDateLine}"
+                                     FontFamily="{StaticResource MonoFont}"
+                                     FontSize="11.5"
+                                     Foreground="{DynamicResource SecondaryTextBrush}" />
+              </Grid>
+            </Border>
+
+            <!-- Git Hashes, Parents, Stats, Signature -->
+            <Border Background="{DynamicResource CardElevatedBrush}"
+                    BorderBrush="{DynamicResource SubtleBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="7"
+                    Padding="12,10">
+              <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto" ColumnDefinitions="92,*,Auto" RowSpacing="7" ColumnSpacing="10">
+
+                <!-- Full SHA -->
+                <TextBlock Grid.Row="0" Grid.Column="0"
+                           Text="Commit"
+                           FontSize="11.5"
+                           FontWeight="SemiBold"
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource MutedTextBrush}" />
+                <SelectableTextBlock Grid.Row="0" Grid.Column="1"
+                                     Text="{Binding Details.FullSha}"
+                                     FontFamily="{StaticResource MonoFont}"
+                                     FontSize="11.5"
+                                     VerticalAlignment="Center"
+                                     Foreground="{DynamicResource AccentPillFgBrush}" />
+                <Button Grid.Row="0" Grid.Column="2"
+                        Content="Copy"
+                        Padding="8,2"
+                        FontSize="11"
+                        Command="{Binding CopyFullShaCommand}" />
+
+                <!-- Tree SHA -->
+                <TextBlock Grid.Row="1" Grid.Column="0"
+                           Text="Tree"
+                           FontSize="11.5"
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource MutedTextBrush}" />
+                <SelectableTextBlock Grid.Row="1" Grid.Column="1"
+                                     Text="{Binding Details.TreeSha}"
+                                     FontFamily="{StaticResource MonoFont}"
+                                     FontSize="11.5"
+                                     VerticalAlignment="Center"
+                                     Foreground="{DynamicResource SecondaryTextBrush}" />
+                <Button Grid.Row="1" Grid.Column="2"
+                        Content="Copy"
+                        Padding="8,2"
+                        FontSize="11"
+                        Command="{Binding CopyTextCommand}"
+                        CommandParameter="{Binding Details.TreeSha}" />
+
+                <!-- Parents -->
+                <TextBlock Grid.Row="2" Grid.Column="0"
+                           Text="{Binding ParentsHeader}"
+                           FontSize="11.5"
+                           TextWrapping="Wrap"
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource MutedTextBrush}" />
+                <ItemsControl Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2"
+                              IsVisible="{Binding HasParents}"
+                              ItemsSource="{Binding Details.ParentShas}">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                      <StackPanel Spacing="4" />
+                    </ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="x:String">
+                      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                        <SelectableTextBlock Grid.Column="0"
+                                             Text="{Binding}"
+                                             FontFamily="{StaticResource MonoFont}"
+                                             FontSize="11.5"
+                                             VerticalAlignment="Center"
+                                             Foreground="{DynamicResource SecondaryTextBrush}" />
+                        <Button Grid.Column="1"
+                                Content="Copy"
+                                Padding="8,2"
+                                FontSize="11"
+                                Click="OnCopyParentShaClick" />
+                      </Grid>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+                <!-- Diff Stat -->
+                <TextBlock Grid.Row="3" Grid.Column="0"
+                           IsVisible="{Binding HasDiffStat}"
+                           Text="Changes"
+                           FontSize="11.5"
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource MutedTextBrush}" />
+                <TextBlock Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2"
+                           IsVisible="{Binding HasDiffStat}"
+                           Text="{Binding Details.DiffStatSummary}"
+                           FontSize="12"
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource PrimaryTextBrush}" />
+
+                <!-- Signature -->
+                <TextBlock Grid.Row="4" Grid.Column="0"
+                           IsVisible="{Binding HasSignature}"
+                           Text="Signature"
+                           FontSize="11.5"
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource MutedTextBrush}" />
+                <TextBlock Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="2"
+                           IsVisible="{Binding HasSignature}"
+                           Text="{Binding SignatureSummary}"
+                           FontSize="12"
+                           TextWrapping="Wrap"
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource CleanPillFgBrush}" />
+              </Grid>
+            </Border>
+
+            <!-- Trailers (Co-authored-by, Signed-off-by, Reviewed-by, etc.) -->
+            <StackPanel IsVisible="{Binding HasTrailers}" Spacing="5">
+              <TextBlock Text="TRAILERS"
+                         FontSize="10.5"
+                         FontWeight="Bold"
+                         LetterSpacing="0.8"
+                         Foreground="{DynamicResource MutedTextBrush}" />
+              <ItemsControl ItemsSource="{Binding Details.Trailers}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="x:String">
+                    <SelectableTextBlock Text="{Binding}"
+                                         FontFamily="{StaticResource MonoFont}"
+                                         FontSize="11.5"
+                                         Margin="0,1"
+                                         Foreground="{DynamicResource SecondaryTextBrush}" />
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+
+            <!-- Branches containing this commit -->
+            <StackPanel IsVisible="{Binding HasContainedBranches}" Spacing="6">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <TextBlock Text="CONTAINED IN BRANCHES"
+                           FontSize="10.5"
+                           FontWeight="Bold"
+                           LetterSpacing="0.8"
+                           Foreground="{DynamicResource MutedTextBrush}" />
+                <TextBlock IsVisible="{Binding HasExtraBranches}"
+                           Text="{Binding ExtraBranchesText}"
+                           FontSize="11"
+                           Foreground="{DynamicResource SecondaryTextBrush}" />
+              </StackPanel>
+
+              <ItemsControl ItemsSource="{Binding Details.ContainedInBranches}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <WrapPanel Orientation="Horizontal" />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="x:String">
+                    <Border Classes="pill"
+                            Background="{DynamicResource CardElevatedBrush}"
+                            BorderBrush="{DynamicResource SubtleBorderBrush}"
+                            BorderThickness="1"
+                            Margin="0,0,5,5"
+                            Padding="6,2">
+                      <TextBlock Classes="mono"
+                                 FontSize="11"
+                                 Text="{Binding}"
+                                 Foreground="{DynamicResource SecondaryTextBrush}" />
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </StackPanel>
+        </ScrollViewer>
+      </Grid>
+
+      <!-- Modal Footer -->
+      <Border Grid.Row="2"
+              Background="{DynamicResource CodeHeaderBgBrush}"
+              BorderBrush="{DynamicResource SubtleBorderBrush}"
+              BorderThickness="0,1,0,0"
+              Padding="16,10">
+        <Grid ColumnDefinitions="*,Auto">
+          <TextBlock Grid.Column="0"
+                     IsVisible="{Binding HasCopyToast}"
+                     Text="{Binding CopyToast}"
+                     FontSize="12"
+                     FontWeight="Medium"
+                     VerticalAlignment="Center"
+                     Foreground="{DynamicResource CleanPillFgBrush}" />
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+            <Button Content="Copy SHA"
+                    IsEnabled="{Binding HasDetails}"
+                    Padding="11,5"
+                    FontSize="12"
+                    Command="{Binding CopyFullShaCommand}" />
+            <Button Content="Copy Message"
+                    IsEnabled="{Binding HasDetails}"
+                    Padding="11,5"
+                    FontSize="12"
+                    Command="{Binding CopyMessageCommand}" />
+            <Button Content="Close"
+                    Classes="accent"
+                    Padding="14,5"
+                    FontSize="12"
+                    Command="{Binding CloseCommand}" />
+          </StackPanel>
+        </Grid>
+      </Border>
+    </Grid>
+  </Border>
+</Window>

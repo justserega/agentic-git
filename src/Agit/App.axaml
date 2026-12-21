@@ -1,0 +1,387 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Agit.App"
+             RequestedThemeVariant="Light">
+
+  <Application.Resources>
+    <ResourceDictionary>
+      <FontFamily x:Key="MonoFont">Cascadia Mono, Cascadia Code, Consolas, JetBrains Mono, Menlo, monospace</FontFamily>
+
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="AppBackgroundBrush" Color="#F5F7FA" />
+          <SolidColorBrush x:Key="TopBarBackgroundBrush" Color="#EAEFF5" />
+          <SolidColorBrush x:Key="SidebarBackgroundBrush" Color="#F0F3F8" />
+          <SolidColorBrush x:Key="CardBackgroundBrush" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="CardElevatedBrush" Color="#F7F9FC" />
+          <SolidColorBrush x:Key="SubtleBorderBrush" Color="#D6DEE8" />
+          <SolidColorBrush x:Key="PrimaryTextBrush" Color="#111827" />
+          <SolidColorBrush x:Key="SecondaryTextBrush" Color="#4B5563" />
+          <SolidColorBrush x:Key="MutedTextBrush" Color="#6B7280" />
+          <SolidColorBrush x:Key="AccentPillBgBrush" Color="#DBEAFE" />
+          <SolidColorBrush x:Key="AccentPillFgBrush" Color="#1D4ED8" />
+          <SolidColorBrush x:Key="AgentPillBgBrush" Color="#F3E8FF" />
+          <SolidColorBrush x:Key="AgentPillFgBrush" Color="#7E22CE" />
+          <SolidColorBrush x:Key="TabActiveBgBrush" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="TabInactiveBgBrush" Color="#E2E8F0" />
+          <SolidColorBrush x:Key="TabActiveBorderBrush" Color="#2563EB" />
+          <SolidColorBrush x:Key="CodeSurfaceBrush" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="CodeHeaderBgBrush" Color="#F8FAFC" />
+          <SolidColorBrush x:Key="DiffLineNumberBrush" Color="#94A3B8" />
+          <SolidColorBrush x:Key="DiffContextFgBrush" Color="#1F2937" />
+          <SolidColorBrush x:Key="DiffAddedBgBrush" Color="#DCFCE7" />
+          <SolidColorBrush x:Key="DiffAddedFgBrush" Color="#166534" />
+          <SolidColorBrush x:Key="DiffRemovedBgBrush" Color="#FEE2E2" />
+          <SolidColorBrush x:Key="DiffRemovedFgBrush" Color="#991B1B" />
+          <SolidColorBrush x:Key="DiffHunkBgBrush" Color="#E0F2FE" />
+          <SolidColorBrush x:Key="DiffHunkFgBrush" Color="#0369A1" />
+          <SolidColorBrush x:Key="DiffHeaderFgBrush" Color="#64748B" />
+          <SolidColorBrush x:Key="DiffInfoFgBrush" Color="#6D28D9" />
+          <SolidColorBrush x:Key="DirtyPillBgBrush" Color="#FEF3C7" />
+          <SolidColorBrush x:Key="DirtyPillFgBrush" Color="#B45309" />
+          <SolidColorBrush x:Key="CleanPillBgBrush" Color="#DCFCE7" />
+          <SolidColorBrush x:Key="CleanPillFgBrush" Color="#15803D" />
+          <SolidColorBrush x:Key="ErrorBannerBgBrush" Color="#FEF2F2" />
+          <SolidColorBrush x:Key="ErrorBannerBorderBrush" Color="#F87171" />
+          <SolidColorBrush x:Key="ErrorBannerFgBrush" Color="#991B1B" />
+          <SolidColorBrush x:Key="TableRowBorderBrush" Color="#EDF1F7" />
+          <SolidColorBrush x:Key="TableRowHoverBgBrush" Color="#F1F5F9" />
+          <SolidColorBrush x:Key="TableRowSelectedBgBrush" Color="#DBEAFE" />
+          <SolidColorBrush x:Key="CaptionHoverBgBrush" Color="#DCE3EC" />
+          <SolidColorBrush x:Key="IncomingPillBgBrush" Color="#E0F2FE" />
+          <SolidColorBrush x:Key="IncomingPillFgBrush" Color="#0369A1" />
+          <SolidColorBrush x:Key="IncomingRowBgBrush" Color="#F5FAFF" />
+          <SolidColorBrush x:Key="IncomingRowHoverBgBrush" Color="#E0F2FE" />
+          <SolidColorBrush x:Key="IncomingRowSelectedBgBrush" Color="#BAE6FD" />
+          <SolidColorBrush x:Key="RemotePillBgBrush" Color="#CCFBF1" />
+          <SolidColorBrush x:Key="RemotePillFgBrush" Color="#0F766E" />
+          <SolidColorBrush x:Key="RemoteCommitTintBrush" Color="#260D9488" />
+          <SolidColorBrush x:Key="HeadPillBgBrush" Color="#2563EB" />
+          <SolidColorBrush x:Key="HeadPillFgBrush" Color="#FFFFFF" />
+        </ResourceDictionary>
+
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="AppBackgroundBrush" Color="#0E1014" />
+          <SolidColorBrush x:Key="TopBarBackgroundBrush" Color="#11141A" />
+          <SolidColorBrush x:Key="SidebarBackgroundBrush" Color="#141820" />
+          <SolidColorBrush x:Key="CardBackgroundBrush" Color="#1A1F29" />
+          <SolidColorBrush x:Key="CardElevatedBrush" Color="#202633" />
+          <SolidColorBrush x:Key="SubtleBorderBrush" Color="#2A3140" />
+          <SolidColorBrush x:Key="PrimaryTextBrush" Color="#F4F4F5" />
+          <SolidColorBrush x:Key="SecondaryTextBrush" Color="#9CA3AF" />
+          <SolidColorBrush x:Key="MutedTextBrush" Color="#6B7280" />
+          <SolidColorBrush x:Key="AccentPillBgBrush" Color="#1D3252" />
+          <SolidColorBrush x:Key="AccentPillFgBrush" Color="#60A5FA" />
+          <SolidColorBrush x:Key="AgentPillBgBrush" Color="#2C1F4A" />
+          <SolidColorBrush x:Key="AgentPillFgBrush" Color="#C084FC" />
+          <SolidColorBrush x:Key="TabActiveBgBrush" Color="#1E2430" />
+          <SolidColorBrush x:Key="TabInactiveBgBrush" Color="#141820" />
+          <SolidColorBrush x:Key="TabActiveBorderBrush" Color="#60A5FA" />
+          <SolidColorBrush x:Key="CodeSurfaceBrush" Color="#0B0D11" />
+          <SolidColorBrush x:Key="CodeHeaderBgBrush" Color="#131720" />
+          <SolidColorBrush x:Key="DiffLineNumberBrush" Color="#64748B" />
+          <SolidColorBrush x:Key="DiffContextFgBrush" Color="#D4D4D8" />
+          <SolidColorBrush x:Key="DiffAddedBgBrush" Color="#1F22C55E" />
+          <SolidColorBrush x:Key="DiffAddedFgBrush" Color="#4ADE80" />
+          <SolidColorBrush x:Key="DiffRemovedBgBrush" Color="#22EF4444" />
+          <SolidColorBrush x:Key="DiffRemovedFgBrush" Color="#F87171" />
+          <SolidColorBrush x:Key="DiffHunkBgBrush" Color="#2238BDF8" />
+          <SolidColorBrush x:Key="DiffHunkFgBrush" Color="#38BDF8" />
+          <SolidColorBrush x:Key="DiffHeaderFgBrush" Color="#94A3B8" />
+          <SolidColorBrush x:Key="DiffInfoFgBrush" Color="#A78BFA" />
+          <SolidColorBrush x:Key="DirtyPillBgBrush" Color="#3B2B13" />
+          <SolidColorBrush x:Key="DirtyPillFgBrush" Color="#FBBF24" />
+          <SolidColorBrush x:Key="CleanPillBgBrush" Color="#183328" />
+          <SolidColorBrush x:Key="CleanPillFgBrush" Color="#4ADE80" />
+          <SolidColorBrush x:Key="ErrorBannerBgBrush" Color="#451A1A" />
+          <SolidColorBrush x:Key="ErrorBannerBorderBrush" Color="#F87171" />
+          <SolidColorBrush x:Key="ErrorBannerFgBrush" Color="#FECACA" />
+          <SolidColorBrush x:Key="TableRowBorderBrush" Color="#232936" />
+          <SolidColorBrush x:Key="TableRowHoverBgBrush" Color="#1F2633" />
+          <SolidColorBrush x:Key="TableRowSelectedBgBrush" Color="#1D3252" />
+          <SolidColorBrush x:Key="CaptionHoverBgBrush" Color="#262D3B" />
+          <SolidColorBrush x:Key="IncomingPillBgBrush" Color="#16324A" />
+          <SolidColorBrush x:Key="IncomingPillFgBrush" Color="#38BDF8" />
+          <SolidColorBrush x:Key="IncomingRowBgBrush" Color="#122030" />
+          <SolidColorBrush x:Key="IncomingRowHoverBgBrush" Color="#1A324B" />
+          <SolidColorBrush x:Key="IncomingRowSelectedBgBrush" Color="#1E4B78" />
+          <SolidColorBrush x:Key="RemotePillBgBrush" Color="#134E4A" />
+          <SolidColorBrush x:Key="RemotePillFgBrush" Color="#2DD4BF" />
+          <SolidColorBrush x:Key="RemoteCommitTintBrush" Color="#282DD4BF" />
+          <SolidColorBrush x:Key="HeadPillBgBrush" Color="#2563EB" />
+          <SolidColorBrush x:Key="HeadPillFgBrush" Color="#FFFFFF" />
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+    </ResourceDictionary>
+  </Application.Resources>
+
+  <Application.Styles>
+    <Fluent2Theme />
+
+    <Style Selector="Border.pill">
+      <Setter Property="CornerRadius" Value="5" />
+      <Setter Property="Padding" Value="6,2" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+
+    <Style Selector="TextBlock.pill-text">
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+
+    <Style Selector="TextBlock.mono">
+      <Setter Property="FontFamily" Value="{StaticResource MonoFont}" />
+    </Style>
+
+    <!-- Project Tabs -->
+    <Style Selector="Border.project-tab">
+      <Setter Property="Background" Value="{DynamicResource TabInactiveBgBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SubtleBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1,1,1,0" />
+      <Setter Property="CornerRadius" Value="7,7,0,0" />
+      <Setter Property="Padding" Value="12,6" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+
+    <Style Selector="Border.project-tab.selected">
+      <Setter Property="Background" Value="{DynamicResource TabActiveBgBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource TabActiveBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1,2,1,0" />
+    </Style>
+
+    <!-- Clean ListBoxes -->
+    <Style Selector="ListBox.clean-list">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+    </Style>
+
+    <Style Selector="ListBox.clean-list ListBoxItem">
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Margin" Value="0,0,0,5" />
+      <Setter Property="CornerRadius" Value="7" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    </Style>
+
+    <Style Selector="ListBox.compact-list">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+    </Style>
+
+    <Style Selector="ListBox.compact-list ListBoxItem">
+      <Setter Property="Padding" Value="8,4" />
+      <Setter Property="Margin" Value="0,0,0,1" />
+      <Setter Property="CornerRadius" Value="5" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    </Style>
+
+    <!-- Commits Table ListBox (zero vertical gaps so commit graph lines connect seamlessly) -->
+    <Style Selector="ListBox.table-list">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+    </Style>
+
+    <Style Selector="ListBox.table-list ListBoxItem">
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Margin" Value="0" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="MinHeight" Value="26" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="VerticalContentAlignment" Value="Stretch" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border x:Name="PART_RowSurface"
+                  Background="Transparent"
+                  Padding="0"
+                  Margin="0">
+            <ContentPresenter Name="PART_ContentPresenter"
+                              ContentTemplate="{TemplateBinding ContentTemplate}"
+                              Content="{TemplateBinding Content}"
+                              HorizontalContentAlignment="Stretch"
+                              VerticalContentAlignment="Stretch"
+                              Padding="0"
+                              Margin="0" />
+          </Border>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+
+    <Style Selector="ListBox.table-list ListBoxItem:pointerover /template/ Border#PART_RowSurface">
+      <Setter Property="Background" Value="{DynamicResource TableRowHoverBgBrush}" />
+    </Style>
+
+    <Style Selector="ListBox.table-list ListBoxItem:selected /template/ Border#PART_RowSurface">
+      <Setter Property="Background" Value="{DynamicResource TableRowSelectedBgBrush}" />
+    </Style>
+
+    <Style Selector="ListBox.table-list.upcoming-list ListBoxItem /template/ Border#PART_RowSurface">
+      <Setter Property="Background" Value="{DynamicResource IncomingRowBgBrush}" />
+    </Style>
+
+    <Style Selector="ListBox.table-list.upcoming-list ListBoxItem:pointerover /template/ Border#PART_RowSurface">
+      <Setter Property="Background" Value="{DynamicResource IncomingRowHoverBgBrush}" />
+    </Style>
+
+    <Style Selector="ListBox.table-list.upcoming-list ListBoxItem:selected /template/ Border#PART_RowSurface">
+      <Setter Property="Background" Value="{DynamicResource IncomingRowSelectedBgBrush}" />
+    </Style>
+
+    <!-- Typed Ref Badges -->
+    <Style Selector="Border.ref-pill">
+      <Setter Property="CornerRadius" Value="5" />
+      <Setter Property="Padding" Value="5,1" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Background" Value="{DynamicResource CardElevatedBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SubtleBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+    </Style>
+
+    <Style Selector="Border.ref-pill.head">
+      <Setter Property="Background" Value="{DynamicResource HeadPillBgBrush}" />
+      <Setter Property="BorderThickness" Value="0" />
+    </Style>
+
+    <Style Selector="Border.ref-pill.remote">
+      <Setter Property="Background" Value="{DynamicResource RemotePillBgBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource RemotePillFgBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+    </Style>
+
+    <Style Selector="Border.ref-pill.tag">
+      <Setter Property="Background" Value="{DynamicResource DirtyPillBgBrush}" />
+      <Setter Property="BorderThickness" Value="0" />
+    </Style>
+
+    <Style Selector="TextBlock.ref-pill-text">
+      <Setter Property="FontSize" Value="10" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
+    </Style>
+
+    <Style Selector="TextBlock.ref-pill-text.head">
+      <Setter Property="Foreground" Value="{DynamicResource HeadPillFgBrush}" />
+    </Style>
+
+    <Style Selector="TextBlock.ref-pill-text.remote">
+      <Setter Property="Foreground" Value="{DynamicResource RemotePillFgBrush}" />
+    </Style>
+
+    <Style Selector="TextBlock.ref-pill-text.tag">
+      <Setter Property="Foreground" Value="{DynamicResource DirtyPillFgBrush}" />
+    </Style>
+
+    <!-- Virtualized Diff Viewer ListBox -->
+    <Style Selector="ListBox.diff-list">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0,4" />
+      <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Auto" />
+      <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto" />
+    </Style>
+
+    <Style Selector="ListBox.diff-list ListBoxItem">
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Margin" Value="0" />
+      <Setter Property="MinHeight" Value="18" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Focusable" Value="False" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <ContentPresenter Name="PART_ContentPresenter"
+                            ContentTemplate="{TemplateBinding ContentTemplate}"
+                            Content="{TemplateBinding Content}"
+                            HorizontalContentAlignment="Stretch"
+                            Padding="0"
+                            Margin="0" />
+        </ControlTemplate>
+      </Setter>
+    </Style>
+
+    <!-- Changed Files TreeView -->
+    <Style Selector="TreeView.file-tree">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+    </Style>
+
+    <Style Selector="TreeView.file-tree TreeViewItem">
+      <Setter Property="MinHeight" Value="26" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+    </Style>
+
+    <Style Selector="TreeView.file-tree TreeViewItem /template/ ContentPresenter#PART_HeaderPresenter">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+    </Style>
+
+    <!-- Custom Window Caption Buttons -->
+    <Style Selector="Button.caption-btn">
+      <Setter Property="Width" Value="44" />
+      <Setter Property="Height" Value="38" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="FontSize" Value="12" />
+    </Style>
+
+    <Style Selector="Button.caption-btn:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource CaptionHoverBgBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+    </Style>
+
+    <Style Selector="Button.caption-btn.close:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="#E81123" />
+      <Setter Property="Foreground" Value="#FFFFFF" />
+    </Style>
+
+    <!-- Compact Icon Buttons (Terminal, Explorer, VS Code) -->
+    <Style Selector="Button.icon-btn">
+      <Setter Property="Width" Value="30" />
+      <Setter Property="Height" Value="28" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+
+    <!-- Theme-adaptive Diff Lines -->
+    <Style Selector="Border.diff-line">
+      <Setter Property="Padding" Value="6,1.5" />
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="Border.diff-line.added">
+      <Setter Property="Background" Value="{DynamicResource DiffAddedBgBrush}" />
+    </Style>
+    <Style Selector="Border.diff-line.removed">
+      <Setter Property="Background" Value="{DynamicResource DiffRemovedBgBrush}" />
+    </Style>
+    <Style Selector="Border.diff-line.hunk">
+      <Setter Property="Background" Value="{DynamicResource DiffHunkBgBrush}" />
+    </Style>
+
+    <Style Selector="TextBlock.diff-text">
+      <Setter Property="Foreground" Value="{DynamicResource DiffContextFgBrush}" />
+    </Style>
+    <Style Selector="TextBlock.diff-text.added">
+      <Setter Property="Foreground" Value="{DynamicResource DiffAddedFgBrush}" />
+    </Style>
+    <Style Selector="TextBlock.diff-text.removed">
+      <Setter Property="Foreground" Value="{DynamicResource DiffRemovedFgBrush}" />
+    </Style>
+    <Style Selector="TextBlock.diff-text.hunk">
+      <Setter Property="Foreground" Value="{DynamicResource DiffHunkFgBrush}" />
+    </Style>
+    <Style Selector="TextBlock.diff-text.header">
+      <Setter Property="Foreground" Value="{DynamicResource DiffHeaderFgBrush}" />
+    </Style>
+    <Style Selector="TextBlock.diff-text.info">
+      <Setter Property="Foreground" Value="{DynamicResource DiffInfoFgBrush}" />
+    </Style>
+  </Application.Styles>
+</Application>
