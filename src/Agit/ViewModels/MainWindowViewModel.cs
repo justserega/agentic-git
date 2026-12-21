@@ -712,6 +712,90 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     }
 
     [RelayCommand]
+    private async Task ShowActiveRefInfoAsync()
+    {
+        if (ShowConfirmDialogAsync is null)
+        {
+            return;
+        }
+
+        if (SelectedWorktree is { } wt)
+        {
+            var lines = new List<string>
+            {
+                $"Worktree: {wt.WorktreeAlias}",
+                $"Branch:   {(wt.IsDetached ? $"(detached at {wt.ShortSha})" : wt.BranchName)}",
+                $"Path:     {wt.Path}",
+                $"Upstream: {(wt.HasUpstream ? wt.UpstreamBranch : "(none)")}",
+                $"Sync:     {(wt.HasAheadBehind ? wt.AheadBehindText : "Up to date")}",
+                $"Status:   {wt.ChangesBreakdown}"
+            };
+
+            if (wt.IsLocked)
+            {
+                var reason = string.IsNullOrWhiteSpace(wt.LockReason) ? string.Empty : $" ({wt.LockReason})";
+                lines.Add($"Locked:   Yes{reason}");
+            }
+
+            if (wt.HasAgentHint)
+            {
+                lines.Add($"Agent:    {wt.AgentHint}");
+            }
+
+            var vm = new ConfirmActionViewModel(
+                title: "Worktree Info",
+                message: wt.SidebarLabel,
+                detail: string.Join(Environment.NewLine, lines),
+                detailIsMonospace: true,
+                confirmButtonText: "Close",
+                showCancelButton: false);
+
+            await ShowConfirmDialogAsync(vm);
+            return;
+        }
+
+        if (SelectedLocalBranch is { } branch)
+        {
+            var upstreamText = branch.HasUpstream
+                ? (branch.IsUpstreamGone ? $"{branch.UpstreamBranch} (gone)" : branch.UpstreamBranch!)
+                : "(none)";
+
+            var lines = new List<string>
+            {
+                $"Branch:   {branch.Name}",
+                $"Upstream: {upstreamText}",
+                $"Sync:     {(branch.HasAheadBehind ? branch.AheadBehindText : "Up to date")}",
+                $"Head:     {branch.ShortSha}"
+            };
+
+            if (branch.IsCheckedOutInWorktree)
+            {
+                lines.Add($"Worktree: {branch.CheckedOutWorktreeAlias} ({branch.CheckedOutWorktreePath})");
+            }
+
+            if (!string.IsNullOrWhiteSpace(branch.LastCommitSubject))
+            {
+                lines.Add($"Commit:   {branch.LastCommitSubject}");
+            }
+
+            if (!string.IsNullOrWhiteSpace(branch.LastCommitAuthor))
+            {
+                lines.Add($"Author:   {branch.LastCommitAuthor} ({branch.ActivityText})");
+            }
+
+            var vm = new ConfirmActionViewModel(
+                title: "Branch Info",
+                message: branch.Name,
+                detail: string.Join(Environment.NewLine, lines),
+                detailIsMonospace: true,
+                confirmButtonText: "Close",
+                showCancelButton: false);
+
+            await ShowConfirmDialogAsync(vm);
+        }
+    }
+
+    [RelayCommand]
     private async Task CopySelectedBranchNameAsync(LocalBranchItemViewModel? branch)
     {
         var targetBranch = branch ?? SelectedLocalBranch;

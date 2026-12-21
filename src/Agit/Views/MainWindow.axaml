@@ -58,12 +58,12 @@
         <ScrollViewer Grid.Column="1"
                       HorizontalScrollBarVisibility="Auto"
                       VerticalScrollBarVisibility="Disabled"
-                      VerticalAlignment="Stretch">
-          <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Bottom">
-            <ItemsControl ItemsSource="{Binding Repositories}" VerticalAlignment="Bottom">
+                      VerticalAlignment="Center">
+          <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+            <ItemsControl ItemsSource="{Binding Repositories}" VerticalAlignment="Center">
               <ItemsControl.ItemsPanel>
                 <ItemsPanelTemplate>
-                  <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Bottom" />
+                  <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" />
                 </ItemsPanelTemplate>
               </ItemsControl.ItemsPanel>
               <ItemsControl.ItemTemplate>
@@ -108,13 +108,13 @@
             <!-- Tab Bar Add Action -->
             <Button Content="+"
                     Width="28"
-                    Height="26"
-                    Margin="2,0,0,3"
+                    Height="28"
+                    Margin="2,0,0,0"
                     Padding="0"
                     FontWeight="Bold"
                     HorizontalContentAlignment="Center"
                     VerticalContentAlignment="Center"
-                    VerticalAlignment="Bottom"
+                    VerticalAlignment="Center"
                     ToolTip.Tip="Add repository folder (Ctrl+O)"
                     Command="{Binding AddRepositoryViaPickerCommand}" />
           </StackPanel>
@@ -209,33 +209,25 @@
 
             <!-- Worktrees Header -->
             <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="6">
-              <StackPanel Grid.Column="0" Spacing="1" VerticalAlignment="Center">
-                <TextBlock Text="WORKTREES"
-                           FontSize="11"
-                           FontWeight="Bold"
-                           LetterSpacing="0.8"
-                           Foreground="{DynamicResource MutedTextBrush}" />
-                <StackPanel Orientation="Horizontal" Spacing="6">
-                  <TextBlock FontSize="11.5"
-                             Foreground="{DynamicResource SecondaryTextBrush}"
-                             Text="{Binding TotalWorktreesCount, StringFormat='{}{0} open'}" />
-                  <TextBlock FontSize="11.5"
-                             Foreground="{DynamicResource DirtyPillFgBrush}"
-                             Text="{Binding DirtyWorktreesCount, StringFormat='· {0} dirty'}" />
-                </StackPanel>
-              </StackPanel>
+              <TextBlock Grid.Column="0"
+                         Text="WORKTREES"
+                         FontSize="11"
+                         FontWeight="Bold"
+                         LetterSpacing="0.8"
+                         VerticalAlignment="Center"
+                         Foreground="{DynamicResource MutedTextBrush}" />
 
               <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                 <Button Content="+ New"
                         Classes="accent"
-                        Padding="9,4"
-                        FontSize="12"
+                        Padding="8,3"
+                        FontSize="11.5"
                         IsEnabled="{Binding CanCreateWorktree}"
                         Command="{Binding OpenCreateWorktreePanelCommand}"
                         ToolTip.Tip="Create new worktree (Ctrl+N)" />
                 <Button Content="Prune"
-                        Padding="8,4"
-                        FontSize="12"
+                        Padding="8,3"
+                        FontSize="11.5"
                         IsEnabled="{Binding CanCreateWorktree}"
                         Command="{Binding PruneWorktreesCommand}"
                         ToolTip.Tip="Prune stale worktrees" />
@@ -261,36 +253,33 @@
                            VerticalAlignment="Center"
                            Foreground="{DynamicResource MutedTextBrush}" />
 
-                <ListBox Classes="clean-list"
+                <ListBox Classes="compact-list"
                          IsVisible="{Binding HasFilteredWorktrees}"
                          ItemsSource="{Binding FilteredWorktrees}"
                          SelectedItem="{Binding SelectedWorktree, Mode=TwoWay}">
                   <ListBox.ItemTemplate>
                     <DataTemplate x:DataType="vm:WorktreeItemViewModel">
-                      <Border HorizontalAlignment="Stretch"
-                              Background="{DynamicResource CardBackgroundBrush}"
-                              BorderBrush="{DynamicResource SubtleBorderBrush}"
-                              BorderThickness="1"
-                              CornerRadius="7"
-                              Padding="10,7">
-                        <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" RowSpacing="4">
+                      <Border Background="Transparent"
+                              HorizontalAlignment="Stretch"
+                              ToolTip.Tip="{Binding Path}">
+                        <Grid ColumnDefinitions="12,*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="7" RowSpacing="2">
 
                           <!-- Status Dot -->
                           <Ellipse Grid.Row="0" Grid.Column="0"
-                                   Width="8"
-                                   Height="8"
+                                   Width="7"
+                                   Height="7"
                                    Fill="{Binding StatusDotBrush}"
-                                   VerticalAlignment="Center" />
+                                   VerticalAlignment="Center"
+                                   HorizontalAlignment="Center" />
 
                           <!-- Primary Label: Worktree name -->
                           <TextBlock Grid.Row="0" Grid.Column="1"
                                      Text="{Binding WorktreeAlias}"
-                                     FontSize="13"
-                                     FontWeight="Bold"
+                                     FontSize="12.5"
+                                     FontWeight="Medium"
                                      TextTrimming="CharacterEllipsis"
                                      VerticalAlignment="Center"
-                                     Foreground="{DynamicResource PrimaryTextBrush}"
-                                     ToolTip.Tip="{Binding Path}" />
+                                     Foreground="{DynamicResource PrimaryTextBrush}" />
 
                           <!-- Right Badges: Incoming + Ahead + Change count -->
                           <StackPanel Grid.Row="0" Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
@@ -300,7 +289,7 @@
                                     Padding="5,1"
                                     ToolTip.Tip="Incoming commits available to pull">
                               <TextBlock Classes="pill-text mono"
-                                         FontSize="10.5"
+                                         FontSize="10"
                                          Text="{Binding IncomingText}"
                                          Foreground="{DynamicResource IncomingPillFgBrush}" />
                             </Border>
@@ -311,7 +300,7 @@
                                     Padding="5,1"
                                     ToolTip.Tip="Outgoing commits ready to push">
                               <TextBlock Classes="pill-text mono"
-                                         FontSize="10.5"
+                                         FontSize="10"
                                          Text="{Binding AheadText}"
                                          Foreground="{DynamicResource OutgoingPillFgBrush}" />
                             </Border>
@@ -321,7 +310,7 @@
                                     Background="{Binding StatusBackgroundBrush}"
                                     Padding="5,1">
                               <TextBlock Classes="pill-text mono"
-                                         FontSize="10.5"
+                                         FontSize="10"
                                          Text="{Binding CompactCountText}"
                                          Foreground="{Binding StatusForegroundBrush}" />
                             </Border>
@@ -369,7 +358,7 @@
                             </Border>
 
                             <TextBlock Classes="mono"
-                                       FontSize="11.5"
+                                       FontSize="11"
                                        FontWeight="Medium"
                                        TextTrimming="CharacterEllipsis"
                                        VerticalAlignment="Center"
@@ -379,7 +368,7 @@
                           </DockPanel>
 
                           <TextBlock Grid.Row="1" Grid.Column="2"
-                                     FontSize="10.5"
+                                     FontSize="10"
                                      VerticalAlignment="Center"
                                      Foreground="{DynamicResource MutedTextBrush}"
                                      Text="{Binding ActivityText}" />
@@ -616,13 +605,13 @@
                       Background="{DynamicResource CardBackgroundBrush}"
                       BorderBrush="{DynamicResource SubtleBorderBrush}"
                       BorderThickness="0,0,0,1"
-                      Padding="12,9">
-                <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto" RowSpacing="5" ColumnSpacing="12">
+                      Padding="12,8">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
 
                   <!-- Title + Badges -->
-                  <WrapPanel Grid.Row="0" Grid.Column="0" Orientation="Horizontal">
+                  <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
                     <TextBlock Text="{Binding SelectedWorktree.WorktreeAlias}"
-                               FontSize="17"
+                               FontSize="16"
                                FontWeight="Bold"
                                VerticalAlignment="Center"
                                Foreground="{DynamicResource PrimaryTextBrush}" />
@@ -633,7 +622,7 @@
                                Foreground="{DynamicResource MutedTextBrush}" />
                     <TextBlock Classes="mono"
                                Text="{Binding SelectedWorktree.BranchName}"
-                               FontSize="15"
+                               FontSize="14.5"
                                FontWeight="SemiBold"
                                VerticalAlignment="Center"
                                Margin="0,0,10,0"
@@ -675,7 +664,12 @@
                   </WrapPanel>
 
                   <!-- Quick Action Buttons -->
-                  <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                  <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                    <Button Content="Info"
+                            Padding="9,4"
+                            FontSize="12"
+                            Command="{Binding ShowActiveRefInfoCommand}"
+                            ToolTip.Tip="View worktree path, upstream tracking, and status details" />
                     <Button Content="{Binding SelectedWorktreePullLabel}"
                             Classes.accent="{Binding SelectedWorktree.HasIncoming}"
                             IsEnabled="{Binding CanPullSelectedWorktree}"
@@ -728,25 +722,6 @@
                             Foreground="#DC2626"
                             Command="{Binding RequestRemoveWorktreeCommand}" />
                   </StackPanel>
-
-                  <!-- Path & Upstream -->
-                  <Grid Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" ColumnDefinitions="*,Auto" ColumnSpacing="12">
-                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="12">
-                      <TextBlock Classes="mono"
-                                 FontSize="11.5"
-                                 Text="{Binding SelectedWorktree.Path}"
-                                 Foreground="{DynamicResource SecondaryTextBrush}" />
-                      <TextBlock IsVisible="{Binding SelectedWorktree.HasUpstream}"
-                                 Classes="mono"
-                                 FontSize="11.5"
-                                 Foreground="{DynamicResource AccentPillFgBrush}"
-                                 Text="{Binding SelectedWorktree.UpstreamBranch, StringFormat='→ {0}'}" />
-                    </StackPanel>
-                    <TextBlock Grid.Column="1"
-                               FontSize="11.5"
-                               Foreground="{DynamicResource MutedTextBrush}"
-                               Text="{Binding SelectedWorktree.ChangesBreakdown}" />
-                  </Grid>
                 </Grid>
               </Border>
 
@@ -755,11 +730,11 @@
                       Background="{DynamicResource CardBackgroundBrush}"
                       BorderBrush="{DynamicResource SubtleBorderBrush}"
                       BorderThickness="0,0,0,1"
-                      Padding="12,9">
-                <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto" RowSpacing="5" ColumnSpacing="12">
-                  <WrapPanel Grid.Row="0" Grid.Column="0" Orientation="Horizontal">
+                      Padding="12,8">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                  <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
                     <TextBlock Text="{Binding SelectedLocalBranch.Name}"
-                               FontSize="17"
+                               FontSize="16"
                                FontWeight="Bold"
                                VerticalAlignment="Center"
                                Margin="0,0,10,0"
@@ -800,7 +775,12 @@
                     </Border>
                   </WrapPanel>
 
-                  <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                  <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                    <Button Content="Info"
+                            Padding="9,4"
+                            FontSize="12"
+                            Command="{Binding ShowActiveRefInfoCommand}"
+                            ToolTip.Tip="View upstream tracking and branch details" />
                     <Button Content="{Binding SelectedLocalBranchPullLabel}"
                             Classes.accent="{Binding SelectedLocalBranch.HasIncoming}"
                             IsEnabled="{Binding CanPullSelectedLocalBranch}"
@@ -831,20 +811,6 @@
                             FontSize="12"
                             Command="{Binding CopySelectedBranchNameCommand}" />
                   </StackPanel>
-
-                  <Grid Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" ColumnDefinitions="*,Auto" ColumnSpacing="12">
-                    <TextBlock Grid.Column="0"
-                               FontSize="12"
-                               TextTrimming="CharacterEllipsis"
-                               Foreground="{DynamicResource SecondaryTextBrush}"
-                               Text="{Binding SelectedLocalBranch.LastCommitSubject}" />
-                    <TextBlock Grid.Column="1"
-                               IsVisible="{Binding SelectedLocalBranch.HasUpstream}"
-                               Classes="mono"
-                               FontSize="11.5"
-                               Foreground="{DynamicResource AccentPillFgBrush}"
-                               Text="{Binding SelectedLocalBranch.UpstreamBranch, StringFormat='→ {0}'}" />
-                  </Grid>
                 </Grid>
               </Border>
             </Grid>
