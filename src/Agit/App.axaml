@@ -53,6 +53,9 @@
           <SolidColorBrush x:Key="IncomingRowBgBrush" Color="#F5FAFF" />
           <SolidColorBrush x:Key="IncomingRowHoverBgBrush" Color="#E0F2FE" />
           <SolidColorBrush x:Key="IncomingRowSelectedBgBrush" Color="#BAE6FD" />
+          <SolidColorBrush x:Key="OutgoingPillBgBrush" Color="#DCFCE7" />
+          <SolidColorBrush x:Key="OutgoingPillFgBrush" Color="#15803D" />
+          <SolidColorBrush x:Key="OutgoingRowBgBrush" Color="#1816A34A" />
           <SolidColorBrush x:Key="RemotePillBgBrush" Color="#CCFBF1" />
           <SolidColorBrush x:Key="RemotePillFgBrush" Color="#0F766E" />
           <SolidColorBrush x:Key="RemoteCommitTintBrush" Color="#260D9488" />
@@ -105,6 +108,9 @@
           <SolidColorBrush x:Key="IncomingRowBgBrush" Color="#122030" />
           <SolidColorBrush x:Key="IncomingRowHoverBgBrush" Color="#1A324B" />
           <SolidColorBrush x:Key="IncomingRowSelectedBgBrush" Color="#1E4B78" />
+          <SolidColorBrush x:Key="OutgoingPillBgBrush" Color="#143326" />
+          <SolidColorBrush x:Key="OutgoingPillFgBrush" Color="#4ADE80" />
+          <SolidColorBrush x:Key="OutgoingRowBgBrush" Color="#2222C55E" />
           <SolidColorBrush x:Key="RemotePillBgBrush" Color="#134E4A" />
           <SolidColorBrush x:Key="RemotePillFgBrush" Color="#2DD4BF" />
           <SolidColorBrush x:Key="RemoteCommitTintBrush" Color="#282DD4BF" />
@@ -135,11 +141,13 @@
 
     <!-- Project Tabs -->
     <Style Selector="Border.project-tab">
+      <Setter Property="Height" Value="32" />
+      <Setter Property="VerticalAlignment" Value="Bottom" />
       <Setter Property="Background" Value="{DynamicResource TabInactiveBgBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource SubtleBorderBrush}" />
       <Setter Property="BorderThickness" Value="1,1,1,0" />
       <Setter Property="CornerRadius" Value="7,7,0,0" />
-      <Setter Property="Padding" Value="12,6" />
+      <Setter Property="Padding" Value="12,0" />
       <Setter Property="Cursor" Value="Hand" />
     </Style>
 
@@ -147,6 +155,7 @@
       <Setter Property="Background" Value="{DynamicResource TabActiveBgBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource TabActiveBorderBrush}" />
       <Setter Property="BorderThickness" Value="1,2,1,0" />
+      <Setter Property="Padding" Value="12,0,12,1" />
     </Style>
 
     <!-- Clean ListBoxes -->
@@ -227,6 +236,15 @@
 
     <Style Selector="ListBox.table-list.upcoming-list ListBoxItem:selected /template/ Border#PART_RowSurface">
       <Setter Property="Background" Value="{DynamicResource IncomingRowSelectedBgBrush}" />
+    </Style>
+
+    <!-- Outgoing (unpushed) commit row highlight -->
+    <Style Selector="Border.commit-row.outgoing">
+      <Setter Property="Background" Value="{DynamicResource OutgoingRowBgBrush}" />
+    </Style>
+
+    <Style Selector="ListBox.table-list ListBoxItem:selected Border.commit-row.outgoing">
+      <Setter Property="Background" Value="Transparent" />
     </Style>
 
     <!-- Typed Ref Badges -->

@@ -66,11 +66,15 @@ public sealed class WorktreeItemViewModel
     public bool HasAheadBehind => Model.AheadCount > 0 || Model.BehindCount > 0;
 
     public string AheadText => Model.AheadCount > 0 ? $"↑{Model.AheadCount}" : string.Empty;
+    public string AheadBadgeText => Model.AheadCount > 0 ? $"↑{Model.AheadCount} OUTGOING" : string.Empty;
     public string IncomingText => Model.BehindCount > 0 ? $"↓{Model.BehindCount}" : string.Empty;
     public string IncomingBadgeText => Model.BehindCount > 0 ? $"↓{Model.BehindCount} INCOMING" : string.Empty;
 
     public bool CanPull => !Model.IsBare && !Model.IsDetached && Model.DirectoryExists && HasUpstream;
     public string PullButtonLabel => HasIncoming ? $"Pull (↓{Model.BehindCount})" : "Pull";
+
+    public bool CanPush => !Model.IsBare && !Model.IsDetached && Model.DirectoryExists;
+    public string PushButtonLabel => HasAhead ? $"Push (↑{Model.AheadCount})" : "Push";
 
     public string AheadBehindText
     {

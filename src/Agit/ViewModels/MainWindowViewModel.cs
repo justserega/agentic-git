@@ -32,11 +32,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private string? _loadedDiffScopeKey;
     private string? _loadedDiffCommitKey;
     private string? _loadedDiffFilePath;
+    private int _openModalCount;
 
     public Func<Task<string?>>? PickFolderAsync { get; set; }
     public Func<string, Task>? CopyToClipboardAsync { get; set; }
     public Func<CreateWorktreeViewModel, Task<string?>>? ShowCreateWorktreeDialogAsync { get; set; }
     public Func<CommitDetailsViewModel, Task>? ShowCommitDetailsDialogAsync { get; set; }
+    public Func<ConfirmActionViewModel, Task<bool>>? ShowConfirmDialogAsync { get; set; }
 
     public ObservableCollection<RepositoryItemViewModel> Repositories { get; } = [];
     public ObservableCollection<WorktreeItemViewModel> FilteredWorktrees { get; } = [];
@@ -52,6 +54,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     [NotifyPropertyChangedFor(nameof(HasCommits))]
     [NotifyPropertyChangedFor(nameof(ShowEmptyCommitsMessage))]
     [NotifyPropertyChangedFor(nameof(ShowCommitsLoadingOverlay))]
+    [NotifyPropertyChangedFor(nameof(OutgoingCommitsCount))]
+    [NotifyPropertyChangedFor(nameof(HasOutgoingCommits))]
+    [NotifyPropertyChangedFor(nameof(OutgoingCommitsBadgeText))]
+    [NotifyPropertyChangedFor(nameof(SelectedWorktreePushLabel))]
+    [NotifyPropertyChangedFor(nameof(SelectedLocalBranchPushLabel))]
+    [NotifyPropertyChangedFor(nameof(HighlightPushButton))]
     private IReadOnlyList<CommitItemViewModel> _commits = [];
 
     [ObservableProperty]
@@ -78,6 +86,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     [NotifyPropertyChangedFor(nameof(ActiveIncomingLabel))]
     [NotifyPropertyChangedFor(nameof(CanPullSelectedWorktree))]
     [NotifyPropertyChangedFor(nameof(SelectedWorktreePullLabel))]
+    [NotifyPropertyChangedFor(nameof(CanPushSelectedWorktree))]
+    [NotifyPropertyChangedFor(nameof(SelectedWorktreePushLabel))]
+    [NotifyPropertyChangedFor(nameof(HighlightPushButton))]
     private WorktreeItemViewModel? _selectedWorktree;
 
     [ObservableProperty]
@@ -89,6 +100,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     [NotifyPropertyChangedFor(nameof(ActiveIncomingLabel))]
     [NotifyPropertyChangedFor(nameof(CanPullSelectedLocalBranch))]
     [NotifyPropertyChangedFor(nameof(SelectedLocalBranchPullLabel))]
+    [NotifyPropertyChangedFor(nameof(CanPushSelectedLocalBranch))]
+    [NotifyPropertyChangedFor(nameof(SelectedLocalBranchPushLabel))]
+    [NotifyPropertyChangedFor(nameof(HighlightPushButton))]
     private LocalBranchItemViewModel? _selectedLocalBranch;
 
     [ObservableProperty]
@@ -103,6 +117,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     [NotifyPropertyChangedFor(nameof(ActiveCommitSubject))]
     [NotifyPropertyChangedFor(nameof(ActiveCommitBody))]
     [NotifyPropertyChangedFor(nameof(HasActiveCommitBody))]
+    [NotifyPropertyChangedFor(nameof(IsActiveCommitBodyLong))]
+    [NotifyPropertyChangedFor(nameof(ActiveCommitBodyDisplay))]
+    [NotifyPropertyChangedFor(nameof(CommitBodyToggleLabel))]
     private CommitItemViewModel? _selectedIncomingCommit;
 
     [ObservableProperty]
@@ -117,11 +134,19 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     [NotifyPropertyChangedFor(nameof(ActiveCommitSubject))]
     [NotifyPropertyChangedFor(nameof(ActiveCommitBody))]
     [NotifyPropertyChangedFor(nameof(HasActiveCommitBody))]
+    [NotifyPropertyChangedFor(nameof(IsActiveCommitBodyLong))]
+    [NotifyPropertyChangedFor(nameof(ActiveCommitBodyDisplay))]
+    [NotifyPropertyChangedFor(nameof(CommitBodyToggleLabel))]
     private CommitItemViewModel? _selectedCommit;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ActiveCommitShaButtonText))]
     private bool _isShaCopiedFeedback;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ActiveCommitBodyDisplay))]
+    [NotifyPropertyChangedFor(nameof(CommitBodyToggleLabel))]
+    private bool _isCommitBodyExpanded;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasSelectedFile))]
@@ -155,9 +180,22 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     [NotifyPropertyChangedFor(nameof(CanPullSelectedLocalBranch))]
     [NotifyPropertyChangedFor(nameof(SelectedWorktreePullLabel))]
     [NotifyPropertyChangedFor(nameof(SelectedLocalBranchPullLabel))]
+    [NotifyPropertyChangedFor(nameof(CanPushSelectedWorktree))]
+    [NotifyPropertyChangedFor(nameof(CanPushSelectedLocalBranch))]
     [NotifyPropertyChangedFor(nameof(IsGlobalBusy))]
     [NotifyPropertyChangedFor(nameof(IsAnyBusy))]
     private bool _isPulling;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanPushSelectedWorktree))]
+    [NotifyPropertyChangedFor(nameof(CanPushSelectedLocalBranch))]
+    [NotifyPropertyChangedFor(nameof(SelectedWorktreePushLabel))]
+    [NotifyPropertyChangedFor(nameof(SelectedLocalBranchPushLabel))]
+    [NotifyPropertyChangedFor(nameof(CanPullSelectedWorktree))]
+    [NotifyPropertyChangedFor(nameof(CanPullSelectedLocalBranch))]
+    [NotifyPropertyChangedFor(nameof(IsGlobalBusy))]
+    [NotifyPropertyChangedFor(nameof(IsAnyBusy))]
+    private bool _isPushing;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowEmptyCommitsMessage))]
@@ -187,10 +225,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private string _statusMessage = "Ready";
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasError))]
-    private string? _errorMessage;
-
-    [ObservableProperty]
     private string _lastRefreshedText = "Never";
 
     [ObservableProperty]
@@ -208,23 +242,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     [ObservableProperty]
     private int _totalLocalBranchesCount;
 
-    [ObservableProperty]
-    private bool _isCreatePanelOpen;
-
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasPendingRemove))]
-    private WorktreeItemViewModel? _pendingRemoveWorktree;
-
-    [ObservableProperty]
-    private bool _forceRemoveWorktree;
-
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasPendingDeleteBranch))]
-    private LocalBranchItemViewModel? _pendingDeleteBranch;
-
-    [ObservableProperty]
-    private bool _forceDeleteBranch;
-
     public IReadOnlyList<WorktreeItemViewModel> AllWorktrees => _allLoadedWorktrees;
     public bool HasRepositories => Repositories.Count > 0;
     public bool HasSelectedWorktree => SelectedWorktree is not null;
@@ -235,9 +252,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     public bool HasIncomingCommits => IncomingCommits.Count > 0;
     public string UpcomingSectionTitle => $"↓ UPCOMING ({IncomingCommits.Count})";
     public bool HasCommits => Commits.Count > 0;
+    public int OutgoingCommitsCount => Commits.Count(c => c.IsOutgoing);
+    public bool HasOutgoingCommits => OutgoingCommitsCount > 0;
+    public string OutgoingCommitsBadgeText => $"↑{OutgoingCommitsCount} outgoing";
     private CommitItemViewModel? ActiveSelectedCommit => SelectedIncomingCommit ?? SelectedCommit;
     public bool HasDiffLines => DiffLines.Count > 0;
-    public bool IsGlobalBusy => IsLoading || IsFetching || IsPulling;
+    public bool IsGlobalBusy => IsLoading || IsFetching || IsPulling || IsPushing;
     public bool IsAnyBusy => IsGlobalBusy || IsCommitsLoading || IsCommitFilesLoading || IsDiffLoading;
     public bool ShowEmptyCommitsMessage => !HasCommits && !IsCommitsLoading;
     public bool ShowCommitsLoadingOverlay => IsCommitsLoading && !HasCommits;
@@ -246,10 +266,18 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     public bool ShowDiffLoadingOverlay => IsDiffLoading && !HasDiffLines;
     public string SelectedWorktreePullLabel => IsPulling ? "Pulling..." : SelectedWorktree?.PullButtonLabel ?? "Pull";
     public string SelectedLocalBranchPullLabel => IsPulling ? "Pulling..." : SelectedLocalBranch?.PullButtonLabel ?? "Pull";
+    public string SelectedWorktreePushLabel => IsPushing
+        ? "Pushing..."
+        : Math.Max(SelectedWorktree?.AheadCount ?? 0, OutgoingCommitsCount) is > 0 and var count
+            ? $"Push (↑{count})"
+            : "Push";
+    public string SelectedLocalBranchPushLabel => IsPushing
+        ? "Pushing..."
+        : Math.Max(SelectedLocalBranch?.AheadCount ?? 0, OutgoingCommitsCount) is > 0 and var count
+            ? $"Push (↑{count})"
+            : "Push";
+    public bool HighlightPushButton => (SelectedWorktree?.HasAhead ?? SelectedLocalBranch?.HasAhead ?? false) || HasOutgoingCommits;
     public bool HasSelectedFile => SelectedChangedFile is not null;
-    public bool HasError => !string.IsNullOrWhiteSpace(ErrorMessage);
-    public bool HasPendingRemove => PendingRemoveWorktree is not null;
-    public bool HasPendingDeleteBranch => PendingDeleteBranch is not null;
     public bool CanCreateWorktree => SelectedRepository is not null;
     public bool HasFilteredWorktrees => FilteredWorktrees.Count > 0;
     public bool HasFilteredLocalBranches => FilteredLocalBranches.Count > 0;
@@ -300,12 +328,22 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     public bool HasActiveCommitBody => !string.IsNullOrWhiteSpace(ActiveCommitBody);
 
+    public bool IsActiveCommitBodyLong => IsLongCommitBody(ActiveCommitBody);
+
+    public string ActiveCommitBodyDisplay => IsCommitBodyExpanded || !IsActiveCommitBodyLong
+        ? ActiveCommitBody
+        : TruncateCommitBody(ActiveCommitBody);
+
+    public string CommitBodyToggleLabel => IsCommitBodyExpanded ? "less" : "more";
+
     public int ActiveIncomingCount => SelectedWorktree?.BehindCount ?? SelectedLocalBranch?.BehindCount ?? 0;
     public bool HasActiveIncoming => ActiveIncomingCount > 0;
     public string ActiveIncomingLabel => $"↓{ActiveIncomingCount} incoming";
     public string FetchButtonLabel => IsFetching ? "Fetching..." : "Fetch";
-    public bool CanPullSelectedWorktree => !IsPulling && SelectedWorktree is { CanPull: true };
-    public bool CanPullSelectedLocalBranch => !IsPulling && SelectedLocalBranch is { CanPull: true };
+    public bool CanPullSelectedWorktree => !IsPulling && !IsPushing && SelectedWorktree is { CanPull: true };
+    public bool CanPullSelectedLocalBranch => !IsPulling && !IsPushing && SelectedLocalBranch is { CanPull: true };
+    public bool CanPushSelectedWorktree => !IsPushing && !IsPulling && SelectedWorktree is { CanPush: true };
+    public bool CanPushSelectedLocalBranch => !IsPushing && !IsPulling && SelectedLocalBranch is { CanPush: true };
 
     public string EmptyFilesMessage => ActiveSelectedCommit?.IsUncommitted == true
         ? "Working tree is clean."
@@ -337,7 +375,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         };
         _autoRefreshTimer.Tick += async (_, _) =>
         {
-            if (AutoRefreshEnabled && !IsLoading && !IsFetching && !IsPulling && !IsCreatePanelOpen && SelectedRepository is not null)
+            if (AutoRefreshEnabled && !IsLoading && !IsFetching && !IsPulling && !IsPushing && _openModalCount == 0 && SelectedRepository is not null)
             {
                 await RefreshWorktreesAsync(silent: true);
             }
@@ -349,7 +387,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         };
         _autoFetchTimer.Tick += async (_, _) =>
         {
-            if (AutoRefreshEnabled && !IsFetching && !IsPulling && SelectedRepository is not null)
+            if (AutoRefreshEnabled && !IsFetching && !IsPulling && !IsPushing && SelectedRepository is not null)
             {
                 await FetchRepositoryInternalAsync(SelectedRepository, silent: true);
             }
@@ -415,9 +453,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             repo.IsSelected = ReferenceEquals(repo, value);
         }
 
-        PendingRemoveWorktree = null;
-        PendingDeleteBranch = null;
-        IsCreatePanelOpen = false;
         SaveState();
 
         if (!_suppressSelectionReload && value is not null)
@@ -467,8 +502,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 _suppressBranchSelectionSideEffects = false;
             }
 
-            PendingRemoveWorktree = null;
-            PendingDeleteBranch = null;
             IsCommitsLoading = true;
             ClearCommitAndDiffState();
             _ = LoadCommitsForActiveSelectionAsync(silent: false);
@@ -498,8 +531,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 _suppressWorktreeSelectionSideEffects = false;
             }
 
-            PendingRemoveWorktree = null;
-            PendingDeleteBranch = null;
             IsCommitsLoading = true;
             ClearCommitAndDiffState();
             _ = LoadCommitsForActiveSelectionAsync(silent: false);
@@ -516,6 +547,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         {
             return;
         }
+
+        IsCommitBodyExpanded = false;
 
         if (value is not null)
         {
@@ -539,6 +572,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         {
             return;
         }
+
+        IsCommitBodyExpanded = false;
 
         if (value is not null)
         {
@@ -620,7 +655,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             return;
         }
 
-        ErrorMessage = null;
         var branches = await _gitService.GetBranchesAsync(targetRepo.RootPath);
         CreateWorktree.InitializeForExistingBranch(_gitService, targetRepo.RootPath, targetBranch.Name, branches);
         await RunCreateWorktreeModalAsync();
@@ -684,6 +718,65 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     }
 
     [RelayCommand]
+    private void ToggleCommitBodyExpanded()
+    {
+        IsCommitBodyExpanded = !IsCommitBodyExpanded;
+    }
+
+    private static bool IsLongCommitBody(string body)
+    {
+        if (string.IsNullOrWhiteSpace(body))
+        {
+            return false;
+        }
+
+        if (body.Length > 140)
+        {
+            return true;
+        }
+
+        var lineBreaks = 0;
+        foreach (var ch in body)
+        {
+            if (ch == '\n')
+            {
+                lineBreaks++;
+                if (lineBreaks >= 2)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static string TruncateCommitBody(string body)
+    {
+        const int maxChars = 140;
+        const int maxLines = 2;
+
+        var normalized = body.Replace("\r\n", "\n").Trim();
+        var lines = normalized.Split('\n');
+        var tookLines = lines.Length > maxLines
+            ? string.Join('\n', lines.Take(maxLines)).TrimEnd()
+            : normalized;
+
+        if (tookLines.Length > maxChars)
+        {
+            var cut = tookLines.LastIndexOf(' ', maxChars);
+            if (cut < maxChars / 2)
+            {
+                cut = maxChars;
+            }
+
+            return tookLines[..cut].TrimEnd() + "…";
+        }
+
+        return lines.Length > maxLines ? tookLines + "…" : tookLines;
+    }
+
+    [RelayCommand]
     private async Task OpenActiveCommitDetailsAsync()
     {
         var commit = ActiveSelectedCommit;
@@ -694,7 +787,15 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         }
 
         var vm = new CommitDetailsViewModel(_gitService, gitDir, commit.FullSha);
-        await ShowCommitDetailsDialogAsync(vm);
+        _openModalCount++;
+        try
+        {
+            await ShowCommitDetailsDialogAsync(vm);
+        }
+        finally
+        {
+            _openModalCount--;
+        }
     }
 
     [RelayCommand]
@@ -758,48 +859,54 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             return;
         }
 
-        ErrorMessage = null;
         IsLoading = true;
         StatusMessage = $"Scanning {folder} for Git repositories...";
 
+        string? scanError = null;
         try
         {
             var found = await _gitService.ScanFolderForRepositoriesAsync(folder);
             if (found.Count == 0)
             {
-                ErrorMessage = $"No Git repositories found in \"{folder}\".";
+                scanError = $"No Git repositories found in \"{folder}\".";
                 StatusMessage = "Scan finished: 0 repositories found";
-                return;
             }
-
-            var addedCount = 0;
-            foreach (var repoRoot in found)
+            else
             {
-                if (AddRepositoryInternal(repoRoot, selectAfterAdd: false))
+                var addedCount = 0;
+                foreach (var repoRoot in found)
                 {
-                    addedCount++;
+                    if (AddRepositoryInternal(repoRoot, selectAfterAdd: false))
+                    {
+                        addedCount++;
+                    }
                 }
-            }
 
-            if (SelectedRepository is null && Repositories.Count > 0)
-            {
-                _suppressSelectionReload = true;
-                SelectedRepository = Repositories[0];
-                _suppressSelectionReload = false;
-            }
+                if (SelectedRepository is null && Repositories.Count > 0)
+                {
+                    _suppressSelectionReload = true;
+                    SelectedRepository = Repositories[0];
+                    _suppressSelectionReload = false;
+                }
 
-            SaveState();
-            StatusMessage = $"Discovered {found.Count} repo(s), added {addedCount} new.";
-            await RefreshWorktreesAsync();
-            _ = RefreshInactiveTabCountsAsync();
+                SaveState();
+                StatusMessage = $"Discovered {found.Count} repo(s), added {addedCount} new.";
+                await RefreshWorktreesAsync();
+                _ = RefreshInactiveTabCountsAsync();
+            }
         }
         catch (Exception ex)
         {
-            ErrorMessage = ex.Message;
+            scanError = ex.Message;
         }
         finally
         {
             IsLoading = false;
+        }
+
+        if (!string.IsNullOrWhiteSpace(scanError))
+        {
+            await ShowErrorModalAsync("Scan Workspace", scanError);
         }
     }
 
@@ -867,35 +974,41 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             return;
         }
 
-        ErrorMessage = null;
         IsPulling = true;
         StatusMessage = $"Pulling {worktree.BranchName} in {worktree.WorktreeAlias}...";
 
+        string? pullError = null;
         try
         {
             var result = await _gitService.PullWorktreeAsync(worktree.Path);
             if (!result.IsSuccess)
             {
-                ErrorMessage = result.CombinedError;
+                pullError = result.CombinedError;
                 StatusMessage = $"Pull failed for {worktree.BranchName}";
-                return;
             }
+            else
+            {
+                var output = result.StandardOutput.Trim();
+                StatusMessage = string.IsNullOrWhiteSpace(output)
+                    ? $"Pulled {worktree.BranchName}."
+                    : $"Pull {worktree.BranchName}: {output.Split('\n')[0].Trim()}";
 
-            var output = result.StandardOutput.Trim();
-            StatusMessage = string.IsNullOrWhiteSpace(output)
-                ? $"Pulled {worktree.BranchName}."
-                : $"Pull {worktree.BranchName}: {output.Split('\n')[0].Trim()}";
-
-            await RefreshWorktreesAsync();
+                await RefreshWorktreesAsync();
+            }
         }
         catch (Exception ex)
         {
-            ErrorMessage = ex.Message;
+            pullError = ex.Message;
             StatusMessage = "Pull failed";
         }
         finally
         {
             IsPulling = false;
+        }
+
+        if (!string.IsNullOrWhiteSpace(pullError))
+        {
+            await ShowErrorModalAsync("Pull Failed", $"Could not pull \"{worktree.BranchName}\" in {worktree.WorktreeAlias}.", pullError);
         }
     }
 
@@ -909,10 +1022,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             return;
         }
 
-        ErrorMessage = null;
         IsPulling = true;
         StatusMessage = $"Pulling local branch {branch.Name}...";
 
+        string? pullError = null;
         try
         {
             var result = await _gitService.PullLocalBranchAsync(
@@ -922,22 +1035,120 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
             if (!result.IsSuccess)
             {
-                ErrorMessage = result.CombinedError;
+                pullError = result.CombinedError;
                 StatusMessage = $"Pull failed for {branch.Name}";
-                return;
             }
-
-            StatusMessage = $"Updated branch {branch.Name} from {branch.UpstreamBranch ?? "remote"}.";
-            await RefreshWorktreesAsync();
+            else
+            {
+                StatusMessage = $"Updated branch {branch.Name} from {branch.UpstreamBranch ?? "remote"}.";
+                await RefreshWorktreesAsync();
+            }
         }
         catch (Exception ex)
         {
-            ErrorMessage = ex.Message;
+            pullError = ex.Message;
             StatusMessage = "Pull failed";
         }
         finally
         {
             IsPulling = false;
+        }
+
+        if (!string.IsNullOrWhiteSpace(pullError))
+        {
+            await ShowErrorModalAsync("Pull Failed", $"Could not update local branch \"{branch.Name}\".", pullError);
+        }
+    }
+
+    [RelayCommand]
+    private async Task PushSelectedWorktreeAsync()
+    {
+        var worktree = SelectedWorktree;
+        if (worktree is null || !worktree.CanPush || IsPushing || IsPulling)
+        {
+            return;
+        }
+
+        IsPushing = true;
+        StatusMessage = $"Pushing {worktree.BranchName} from {worktree.WorktreeAlias}...";
+
+        string? pushError = null;
+        try
+        {
+            var result = await _gitService.PushWorktreeAsync(worktree.Path, worktree.HasUpstream);
+            if (!result.IsSuccess)
+            {
+                pushError = result.CombinedError;
+                StatusMessage = $"Push failed for {worktree.BranchName}";
+            }
+            else
+            {
+                StatusMessage = $"Pushed {worktree.BranchName}.";
+                await RefreshWorktreesAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            pushError = ex.Message;
+            StatusMessage = "Push failed";
+        }
+        finally
+        {
+            IsPushing = false;
+        }
+
+        if (!string.IsNullOrWhiteSpace(pushError))
+        {
+            await ShowErrorModalAsync("Push Failed", $"Could not push \"{worktree.BranchName}\" from {worktree.WorktreeAlias}.", pushError);
+        }
+    }
+
+    [RelayCommand]
+    private async Task PushSelectedLocalBranchAsync()
+    {
+        var branch = SelectedLocalBranch;
+        var repo = SelectedRepository;
+        if (branch is null || repo is null || !branch.CanPush || IsPushing || IsPulling)
+        {
+            return;
+        }
+
+        IsPushing = true;
+        StatusMessage = $"Pushing local branch {branch.Name}...";
+
+        string? pushError = null;
+        try
+        {
+            var result = await _gitService.PushLocalBranchAsync(
+                repo.RootPath,
+                branch.Name,
+                branch.HasUpstream,
+                branch.CheckedOutWorktreePath);
+
+            if (!result.IsSuccess)
+            {
+                pushError = result.CombinedError;
+                StatusMessage = $"Push failed for {branch.Name}";
+            }
+            else
+            {
+                StatusMessage = $"Pushed local branch {branch.Name}.";
+                await RefreshWorktreesAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            pushError = ex.Message;
+            StatusMessage = "Push failed";
+        }
+        finally
+        {
+            IsPushing = false;
+        }
+
+        if (!string.IsNullOrWhiteSpace(pushError))
+        {
+            await ShowErrorModalAsync("Push Failed", $"Could not push local branch \"{branch.Name}\".", pushError);
         }
     }
 
@@ -961,10 +1172,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         IsFetching = true;
         if (!silent)
         {
-            ErrorMessage = null;
             StatusMessage = $"Fetching remotes for {repo.DisplayName}...";
         }
 
+        string? fetchError = null;
         try
         {
             var result = await _gitService.FetchAsync(repo.RootPath);
@@ -972,34 +1183,39 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             {
                 if (!silent)
                 {
-                    ErrorMessage = result.CombinedError;
+                    fetchError = result.CombinedError;
                     StatusMessage = "Fetch failed";
                 }
-
-                return;
             }
-
-            if (ReferenceEquals(SelectedRepository, repo))
+            else
             {
-                await RefreshWorktreesAsync(silent: silent);
-            }
+                if (ReferenceEquals(SelectedRepository, repo))
+                {
+                    await RefreshWorktreesAsync(silent: silent);
+                }
 
-            if (!silent)
-            {
-                StatusMessage = $"Fetched remotes for {repo.DisplayName}.";
+                if (!silent)
+                {
+                    StatusMessage = $"Fetched remotes for {repo.DisplayName}.";
+                }
             }
         }
         catch (Exception ex)
         {
             if (!silent)
             {
-                ErrorMessage = ex.Message;
+                fetchError = ex.Message;
                 StatusMessage = "Fetch failed";
             }
         }
         finally
         {
             IsFetching = false;
+        }
+
+        if (!silent && !string.IsNullOrWhiteSpace(fetchError))
+        {
+            await ShowErrorModalAsync("Fetch Failed", $"Could not fetch remotes for \"{repo.DisplayName}\".", fetchError);
         }
     }
 
@@ -1012,7 +1228,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             return;
         }
 
-        ErrorMessage = null;
         var branches = await _gitService.GetBranchesAsync(targetRepo.RootPath);
         CreateWorktree.Initialize(_gitService, targetRepo.RootPath, branches);
         await RunCreateWorktreeModalAsync();
@@ -1025,7 +1240,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             return;
         }
 
-        IsCreatePanelOpen = true;
+        _openModalCount++;
         string? createdPath;
         try
         {
@@ -1033,7 +1248,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         }
         finally
         {
-            IsCreatePanelOpen = false;
+            _openModalCount--;
         }
 
         if (string.IsNullOrWhiteSpace(createdPath))
@@ -1052,8 +1267,40 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         }
     }
 
+    private async Task<bool> RunConfirmDialogAsync(ConfirmActionViewModel dialogVm)
+    {
+        if (ShowConfirmDialogAsync is null)
+        {
+            return false;
+        }
+
+        _openModalCount++;
+        try
+        {
+            return await ShowConfirmDialogAsync(dialogVm);
+        }
+        finally
+        {
+            _openModalCount--;
+        }
+    }
+
+    private Task ShowErrorModalAsync(string title, string message, string? detail = null)
+    {
+        var dialogVm = new ConfirmActionViewModel(
+            title: title,
+            message: message,
+            detail: detail,
+            detailIsMonospace: true,
+            confirmButtonText: "OK",
+            isDestructive: false,
+            showCancelButton: false);
+
+        return RunConfirmDialogAsync(dialogVm);
+    }
+
     [RelayCommand]
-    private void RequestRemoveWorktree(WorktreeItemViewModel? worktree)
+    private async Task RequestRemoveWorktreeAsync(WorktreeItemViewModel? worktree)
     {
         var target = worktree ?? SelectedWorktree;
         if (target is null || !target.CanRemove)
@@ -1061,49 +1308,40 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             return;
         }
 
-        PendingDeleteBranch = null;
-        PendingRemoveWorktree = target;
-        ForceRemoveWorktree = target.IsDirty;
-    }
-
-    [RelayCommand]
-    private void CancelRemoveWorktree()
-    {
-        PendingRemoveWorktree = null;
-        ForceRemoveWorktree = false;
-    }
-
-    [RelayCommand]
-    private async Task ConfirmRemoveWorktreeAsync()
-    {
-        var target = PendingRemoveWorktree;
-        if (target is null)
-        {
-            return;
-        }
-
-        ErrorMessage = null;
-        IsLoading = true;
-        try
-        {
-            var result = await _gitService.RemoveWorktreeAsync(
-                target.RepositoryRootPath,
-                target.Path,
-                ForceRemoveWorktree);
-
-            if (!result.IsSuccess)
+        var dialogVm = new ConfirmActionViewModel(
+            title: "Remove Worktree",
+            message: $"Remove worktree \"{target.SidebarLabel}\"?",
+            detail: target.Path,
+            detailIsMonospace: true,
+            checkboxLabel: "Force remove (--force)",
+            initialCheckboxChecked: target.IsDirty,
+            confirmButtonText: "Remove Worktree",
+            isDestructive: true,
+            showCancelButton: true,
+            executeAsync: async force =>
             {
-                ErrorMessage = result.CombinedError;
-                return;
-            }
+                var result = await _gitService.RemoveWorktreeAsync(
+                    target.RepositoryRootPath,
+                    target.Path,
+                    force);
 
-            PendingRemoveWorktree = null;
+                if (result.IsSuccess)
+                {
+                    return new ConfirmActionOutcome(true);
+                }
+
+                var err = result.CombinedError;
+                var suggestForce = !force &&
+                                   (err.Contains("modified or untracked", StringComparison.OrdinalIgnoreCase) ||
+                                    err.Contains("--force", StringComparison.OrdinalIgnoreCase));
+
+                return new ConfirmActionOutcome(false, err, suggestForce);
+            });
+
+        if (await RunConfirmDialogAsync(dialogVm))
+        {
             StatusMessage = $"Removed worktree \"{target.SidebarLabel}\".";
             await RefreshWorktreesAsync();
-        }
-        finally
-        {
-            IsLoading = false;
         }
     }
 
@@ -1114,9 +1352,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             return;
         }
 
-        ErrorMessage = null;
-        PendingRemoveWorktree = null;
-        PendingDeleteBranch = null;
         IsLoading = true;
         StatusMessage = $"Checking out \"{branch.Name}\" in {worktree.WorktreeAlias}...";
 
@@ -1146,8 +1381,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
         if (!string.IsNullOrWhiteSpace(errorToShow))
         {
-            ErrorMessage = errorToShow;
             StatusMessage = $"Checkout failed for \"{branch.Name}\"";
+            await ShowErrorModalAsync(
+                "Checkout Failed",
+                $"Could not checkout \"{branch.Name}\" in {worktree.WorktreeAlias}.",
+                errorToShow);
             return;
         }
 
@@ -1166,9 +1404,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             return;
         }
 
-        ErrorMessage = null;
-        PendingRemoveWorktree = null;
-        PendingDeleteBranch = null;
         IsLoading = true;
         StatusMessage = $"Merging \"{branch.Name}\" into {worktree.WorktreeAlias} ({worktree.BranchName})...";
 
@@ -1210,13 +1445,16 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
         if (!string.IsNullOrWhiteSpace(errorToShow))
         {
-            ErrorMessage = errorToShow;
             StatusMessage = $"Merge of \"{branch.Name}\" into {worktree.WorktreeAlias} had errors";
+            await ShowErrorModalAsync(
+                "Merge Failed",
+                $"Could not cleanly merge \"{branch.Name}\" into {worktree.WorktreeAlias} ({worktree.BranchName}).",
+                errorToShow);
         }
     }
 
     [RelayCommand]
-    private void RequestDeleteLocalBranch(LocalBranchItemViewModel? branch)
+    private async Task RequestDeleteLocalBranchAsync(LocalBranchItemViewModel? branch)
     {
         var target = branch ?? SelectedLocalBranch;
         if (target is null || target.IsCheckedOutInWorktree)
@@ -1224,73 +1462,43 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             return;
         }
 
-        ErrorMessage = null;
-        PendingRemoveWorktree = null;
-        PendingDeleteBranch = target;
-        ForceDeleteBranch = false;
-    }
+        var detail = string.IsNullOrWhiteSpace(target.LastCommitSubject)
+            ? null
+            : $"Last commit: {target.LastCommitSubject}";
 
-    [RelayCommand]
-    private void CancelDeleteLocalBranch()
-    {
-        PendingDeleteBranch = null;
-        ForceDeleteBranch = false;
-    }
-
-    [RelayCommand]
-    private async Task ConfirmDeleteLocalBranchAsync()
-    {
-        var target = PendingDeleteBranch;
-        if (target is null)
-        {
-            return;
-        }
-
-        ErrorMessage = null;
-        IsLoading = true;
-        string? errorToShow = null;
-        var deleted = false;
-
-        try
-        {
-            var result = await _gitService.DeleteLocalBranchAsync(
-                target.RepositoryRootPath,
-                target.Name,
-                ForceDeleteBranch);
-
-            if (!result.IsSuccess)
+        var dialogVm = new ConfirmActionViewModel(
+            title: "Delete Local Branch",
+            message: $"Delete local branch \"{target.Name}\"?",
+            detail: detail,
+            detailIsMonospace: false,
+            checkboxLabel: "Force delete (-D)",
+            initialCheckboxChecked: false,
+            confirmButtonText: "Delete Branch",
+            isDestructive: true,
+            showCancelButton: true,
+            executeAsync: async force =>
             {
-                errorToShow = result.CombinedError;
-                if (!ForceDeleteBranch &&
-                    errorToShow.Contains("not fully merged", StringComparison.OrdinalIgnoreCase))
+                var result = await _gitService.DeleteLocalBranchAsync(
+                    target.RepositoryRootPath,
+                    target.Name,
+                    force);
+
+                if (result.IsSuccess)
                 {
-                    ForceDeleteBranch = true;
+                    return new ConfirmActionOutcome(true);
                 }
-            }
-            else
-            {
-                deleted = true;
-                PendingDeleteBranch = null;
-                ForceDeleteBranch = false;
-                StatusMessage = $"Deleted local branch \"{target.Name}\".";
-            }
-        }
-        catch (Exception ex)
-        {
-            errorToShow = ex.Message;
-        }
-        finally
-        {
-            IsLoading = false;
-        }
 
-        if (deleted)
+                var err = result.CombinedError;
+                var suggestForce = !force &&
+                                   err.Contains("not fully merged", StringComparison.OrdinalIgnoreCase);
+
+                return new ConfirmActionOutcome(false, err, suggestForce);
+            });
+
+        if (await RunConfirmDialogAsync(dialogVm))
         {
+            StatusMessage = $"Deleted local branch \"{target.Name}\".";
             await RefreshWorktreesAsync();
-        }
-        else if (!string.IsNullOrWhiteSpace(errorToShow))
-        {
-            ErrorMessage = errorToShow;
         }
     }
 
@@ -1303,7 +1511,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             return;
         }
 
-        ErrorMessage = null;
         var nextLocked = !target.IsLocked;
         var result = await _gitService.SetWorktreeLockAsync(
             target.RepositoryRootPath,
@@ -1313,7 +1520,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
         if (!result.IsSuccess)
         {
-            ErrorMessage = result.CombinedError;
+            await ShowErrorModalAsync(
+                nextLocked ? "Lock Worktree Failed" : "Unlock Worktree Failed",
+                $"Could not {(nextLocked ? "lock" : "unlock")} worktree \"{target.Name}\".",
+                result.CombinedError);
             return;
         }
 
@@ -1332,11 +1542,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             return;
         }
 
-        ErrorMessage = null;
         var result = await _gitService.PruneWorktreesAsync(repo.RootPath);
         if (!result.IsSuccess)
         {
-            ErrorMessage = result.CombinedError;
+            await ShowErrorModalAsync("Prune Failed", "Could not prune stale worktree metadata.", result.CombinedError);
             return;
         }
 
@@ -1390,19 +1599,15 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         StatusMessage = $"Copied path: {target.Path}";
     }
 
-    [RelayCommand]
-    private void DismissError()
-    {
-        ErrorMessage = null;
-    }
-
     private async Task<bool> AddRepositoryFromPathAsync(string folderPath)
     {
-        ErrorMessage = null;
         var (root, error) = await _gitService.ResolveRepositoryRootWithErrorAsync(folderPath);
         if (string.IsNullOrWhiteSpace(root))
         {
-            ErrorMessage = error ?? $"\"{folderPath}\" is not a Git repository (or Git worktree).";
+            await ShowErrorModalAsync(
+                "Add Repository",
+                $"\"{folderPath}\" is not a Git repository (or Git worktree).",
+                error);
             return false;
         }
 
@@ -1489,7 +1694,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         if (!silent)
         {
             IsLoading = true;
-            ErrorMessage = null;
             StatusMessage = $"Loading worktrees & branches for {repo.DisplayName}...";
         }
 
@@ -1555,8 +1759,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         {
             if (!silent)
             {
-                ErrorMessage = ex.Message;
                 StatusMessage = "Refresh failed";
+                _ = ShowErrorModalAsync("Refresh Failed", "Could not refresh repository state.", ex.Message);
             }
             else
             {
@@ -1736,20 +1940,25 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         try
         {
             var revision = worktree is null ? localBranch?.Name : null;
-            var localRefForIncoming = worktree is not null ? "HEAD" : localBranch?.Name;
+            var localRefForCompare = worktree is not null ? "HEAD" : localBranch?.Name;
             var upstreamRef = worktree?.UpstreamBranch ?? localBranch?.UpstreamBranch;
             var behindCount = worktree?.BehindCount ?? localBranch?.BehindCount ?? 0;
+            var aheadCount = worktree?.AheadCount ?? localBranch?.AheadCount ?? 0;
 
             var logTask = _gitService.GetCommitsAsync(gitDir, limit: 80, revision: revision, ct);
-            var incomingTask = behindCount > 0 && !string.IsNullOrWhiteSpace(localRefForIncoming) && !string.IsNullOrWhiteSpace(upstreamRef)
-                ? _gitService.GetIncomingCommitsAsync(gitDir, localRefForIncoming, upstreamRef, limit: 50, ct)
+            var incomingTask = behindCount > 0 && !string.IsNullOrWhiteSpace(localRefForCompare) && !string.IsNullOrWhiteSpace(upstreamRef)
+                ? _gitService.GetIncomingCommitsAsync(gitDir, localRefForCompare, upstreamRef, limit: 50, ct)
                 : Task.FromResult<IReadOnlyList<CommitEntry>>([]);
+            var outgoingTask = !string.IsNullOrWhiteSpace(localRefForCompare) && worktree is not { IsDetached: true }
+                ? _gitService.GetOutgoingCommitShasAsync(gitDir, localRefForCompare, upstreamRef, aheadCount, limit: 80, ct)
+                : Task.FromResult(new HashSet<string>(StringComparer.Ordinal));
 
-            await Task.WhenAll(logTask, incomingTask);
+            await Task.WhenAll(logTask, incomingTask, outgoingTask);
             ct.ThrowIfCancellationRequested();
 
             var logEntries = logTask.Result;
             var incomingEntries = incomingTask.Result;
+            var outgoingShas = outgoingTask.Result;
 
             var activeBranchName = worktree is { IsDetached: false, IsBare: false }
                 ? worktree.BranchName
@@ -1785,7 +1994,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                     var isBranchHead = !entry.IsUncommitted
                         && headSha is not null
                         && string.Equals(entry.FullSha, headSha, StringComparison.Ordinal);
-                    localList.Add(new CommitItemViewModel(entry, localGraph[i], isBranchHead, activeBranchName, upstreamRef));
+                    var isOutgoing = !entry.IsUncommitted && outgoingShas.Contains(entry.FullSha);
+                    localList.Add(new CommitItemViewModel(entry, localGraph[i], isBranchHead, activeBranchName, upstreamRef, isOutgoing));
                 }
 
                 return ((IReadOnlyList<CommitItemViewModel>)incomingList, (IReadOnlyList<CommitItemViewModel>)localList);
@@ -2155,6 +2365,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 || !string.Equals(a.Subject, b.Subject, StringComparison.Ordinal)
                 || !string.Equals(a.Author, b.Author, StringComparison.Ordinal)
                 || !string.Equals(a.DateText, b.DateText, StringComparison.Ordinal)
+                || a.IsOutgoing != b.IsOutgoing
                 || a.Decorations.Count != b.Decorations.Count)
             {
                 return false;

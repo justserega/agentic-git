@@ -16,6 +16,7 @@ namespace Agit.Views;
 public sealed partial class MainWindow : Window
 {
     private bool _initialized;
+    private ContextMenu? _localBranchContextMenu;
 
     public MainWindow()
     {
@@ -148,6 +149,16 @@ public sealed partial class MainWindow : Window
             await dialog.ShowDialog(this);
         };
 
+        vm.ShowConfirmDialogAsync = async confirmVm =>
+        {
+            var dialog = new ConfirmActionWindow
+            {
+                DataContext = confirmVm
+            };
+
+            return await dialog.ShowDialog<bool>(this);
+        };
+
         await vm.InitializeAsync();
     }
 
@@ -189,17 +200,23 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private void OnLocalBranchContextMenuOpening(object? sender, CancelEventArgs e)
+    private void OnLocalBranchContextRequested(object? sender, ContextRequestedEventArgs e)
     {
-        if (sender is not ContextMenu menu ||
-            menu.DataContext is not LocalBranchItemViewModel branch ||
+        var listBoxItem = (e.Source as Visual)?.FindAncestorOfType<ListBoxItem>(includeSelf: true);
+        if (listBoxItem?.DataContext is not LocalBranchItemViewModel branch ||
             DataContext is not MainWindowViewModel vm)
         {
-            e.Cancel = true;
             return;
         }
 
-        menu.Items.Clear();
+        _localBranchContextMenu?.Close();
+
+        var menu = new ContextMenu
+        {
+            Placement = e.TryGetPosition(listBoxItem, out _)
+                ? PlacementMode.Pointer
+                : PlacementMode.BottomEdgeAlignedLeft
+        };
 
         var worktrees = vm.AllWorktrees
             .Where(w => !w.IsBare && w.DirectoryExists)
@@ -288,6 +305,10 @@ public sealed partial class MainWindow : Window
         }
 
         menu.Items.Add(deleteItem);
+
+        _localBranchContextMenu = menu;
+        e.Handled = true;
+        menu.Open(listBoxItem);
     }
 
     private StackPanel BuildWorktreeMenuHeader(WorktreeItemViewModel wt, string? statusSuffix)

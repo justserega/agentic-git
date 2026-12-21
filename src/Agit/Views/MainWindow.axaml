@@ -58,13 +58,12 @@
         <ScrollViewer Grid.Column="1"
                       HorizontalScrollBarVisibility="Auto"
                       VerticalScrollBarVisibility="Disabled"
-                      VerticalAlignment="Bottom"
-                      Padding="0,6,0,0">
+                      VerticalAlignment="Stretch">
           <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Bottom">
-            <ItemsControl ItemsSource="{Binding Repositories}">
+            <ItemsControl ItemsSource="{Binding Repositories}" VerticalAlignment="Bottom">
               <ItemsControl.ItemsPanel>
                 <ItemsPanelTemplate>
-                  <StackPanel Orientation="Horizontal" Spacing="4" />
+                  <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Bottom" />
                 </ItemsPanelTemplate>
               </ItemsControl.ItemsPanel>
               <ItemsControl.ItemTemplate>
@@ -108,10 +107,14 @@
 
             <!-- Tab Bar Add Action -->
             <Button Content="+"
-                    Margin="4,0,0,4"
-                    Padding="8,3"
+                    Width="28"
+                    Height="26"
+                    Margin="2,0,0,3"
+                    Padding="0"
                     FontWeight="Bold"
-                    VerticalAlignment="Center"
+                    HorizontalContentAlignment="Center"
+                    VerticalContentAlignment="Center"
+                    VerticalAlignment="Bottom"
                     ToolTip.Tip="Add repository folder (Ctrl+O)"
                     Command="{Binding AddRepositoryViaPickerCommand}" />
           </StackPanel>
@@ -300,13 +303,16 @@
                                          Foreground="{DynamicResource IncomingPillFgBrush}" />
                             </Border>
 
-                            <TextBlock IsVisible="{Binding HasAhead}"
-                                       Classes="mono"
-                                       FontSize="10.5"
-                                       FontWeight="SemiBold"
-                                       VerticalAlignment="Center"
-                                       Foreground="{DynamicResource AccentPillFgBrush}"
-                                       Text="{Binding AheadText}" />
+                            <Border Classes="pill"
+                                    IsVisible="{Binding HasAhead}"
+                                    Background="{DynamicResource OutgoingPillBgBrush}"
+                                    Padding="5,1"
+                                    ToolTip.Tip="Outgoing commits ready to push">
+                              <TextBlock Classes="pill-text mono"
+                                         FontSize="10.5"
+                                         Text="{Binding AheadText}"
+                                         Foreground="{DynamicResource OutgoingPillFgBrush}" />
+                            </Border>
 
                             <Border Classes="pill"
                                     IsVisible="{Binding HasCompactBadge}"
@@ -432,14 +438,12 @@
                 <ListBox Classes="compact-list"
                          IsVisible="{Binding HasFilteredLocalBranches}"
                          ItemsSource="{Binding FilteredLocalBranches}"
-                         SelectedItem="{Binding SelectedLocalBranch, Mode=TwoWay}">
+                         SelectedItem="{Binding SelectedLocalBranch, Mode=TwoWay}"
+                         ContextRequested="OnLocalBranchContextRequested">
                   <ListBox.ItemTemplate>
                     <DataTemplate x:DataType="vm:LocalBranchItemViewModel">
                       <Border Background="Transparent"
                               HorizontalAlignment="Stretch">
-                        <Border.ContextMenu>
-                          <ContextMenu Opening="OnLocalBranchContextMenuOpening" />
-                        </Border.ContextMenu>
                         <Grid ColumnDefinitions="12,*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="7" RowSpacing="2">
                           <Ellipse Grid.Row="0" Grid.Column="0"
                                    Width="7"
@@ -469,13 +473,16 @@
                                          Foreground="{DynamicResource IncomingPillFgBrush}" />
                             </Border>
 
-                            <TextBlock IsVisible="{Binding HasAhead}"
-                                       Classes="mono"
-                                       FontSize="10"
-                                       FontWeight="SemiBold"
-                                       VerticalAlignment="Center"
-                                       Foreground="{DynamicResource AccentPillFgBrush}"
-                                       Text="{Binding AheadText}" />
+                            <Border Classes="pill"
+                                    IsVisible="{Binding HasAhead}"
+                                    Background="{DynamicResource OutgoingPillBgBrush}"
+                                    Padding="5,1"
+                                    ToolTip.Tip="Outgoing commits ready to push">
+                              <TextBlock Classes="pill-text mono"
+                                         FontSize="10"
+                                         Text="{Binding AheadText}"
+                                         Foreground="{DynamicResource OutgoingPillFgBrush}" />
+                            </Border>
 
                             <Border Classes="pill"
                                     IsVisible="{Binding IsCheckedOutInWorktree}"
@@ -517,96 +524,7 @@
                     Background="{DynamicResource SubtleBorderBrush}" />
 
       <!-- RIGHT MAIN WORKSPACE: SELECTED WORKTREE DETAILS, CHANGED FILES & LIVE DIFF -->
-      <Grid Grid.Column="2" RowDefinitions="Auto,Auto,*" Margin="14,12,14,12" RowSpacing="10">
-
-        <!-- Error Banner -->
-        <Border Grid.Row="0"
-                IsVisible="{Binding HasError}"
-                Background="{DynamicResource ErrorBannerBgBrush}"
-                BorderBrush="{DynamicResource ErrorBannerBorderBrush}"
-                BorderThickness="1"
-                CornerRadius="7"
-                Padding="10,8">
-          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-            <TextBlock Grid.Column="0"
-                       Text="{Binding ErrorMessage}"
-                       Foreground="{DynamicResource ErrorBannerFgBrush}"
-                       TextWrapping="Wrap"
-                       VerticalAlignment="Center" />
-            <Button Grid.Column="1"
-                    Content="Dismiss"
-                    Command="{Binding DismissErrorCommand}" />
-          </Grid>
-        </Border>
-
-        <!-- Inline Confirm Remove / Delete Banners -->
-        <Grid Grid.Row="1">
-          <!-- Confirm Remove Worktree -->
-          <Border IsVisible="{Binding HasPendingRemove}"
-                  Background="{DynamicResource ErrorBannerBgBrush}"
-                  BorderBrush="{DynamicResource ErrorBannerBorderBrush}"
-                  BorderThickness="1"
-                  CornerRadius="8"
-                  Padding="12,10">
-            <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="10" RowSpacing="6">
-              <TextBlock Grid.Row="0" Grid.Column="0"
-                         Foreground="{DynamicResource ErrorBannerFgBrush}"
-                         FontWeight="SemiBold"
-                         TextWrapping="Wrap"
-                         Text="{Binding PendingRemoveWorktree.SidebarLabel, StringFormat='Remove worktree &quot;{0}&quot;?'}" />
-
-              <StackPanel Grid.Row="0" Grid.Column="1" Grid.RowSpan="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                <Button Content="Cancel" Command="{Binding CancelRemoveWorktreeCommand}" />
-                <Button Content="Remove Worktree"
-                        Background="#DC2626"
-                        Foreground="White"
-                        Command="{Binding ConfirmRemoveWorktreeCommand}" />
-              </StackPanel>
-
-              <StackPanel Grid.Row="1" Grid.Column="0" Orientation="Horizontal" Spacing="12">
-                <TextBlock Classes="mono"
-                           FontSize="11"
-                           Foreground="{DynamicResource ErrorBannerFgBrush}"
-                           Text="{Binding PendingRemoveWorktree.Path}"
-                           VerticalAlignment="Center" />
-                <CheckBox Content="Force remove (--force)"
-                          IsChecked="{Binding ForceRemoveWorktree, Mode=TwoWay}" />
-              </StackPanel>
-            </Grid>
-          </Border>
-
-          <!-- Confirm Delete Local Branch -->
-          <Border IsVisible="{Binding HasPendingDeleteBranch}"
-                  Background="{DynamicResource ErrorBannerBgBrush}"
-                  BorderBrush="{DynamicResource ErrorBannerBorderBrush}"
-                  BorderThickness="1"
-                  CornerRadius="8"
-                  Padding="12,10">
-            <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="10" RowSpacing="6">
-              <TextBlock Grid.Row="0" Grid.Column="0"
-                         Foreground="{DynamicResource ErrorBannerFgBrush}"
-                         FontWeight="SemiBold"
-                         TextWrapping="Wrap"
-                         Text="{Binding PendingDeleteBranch.Name, StringFormat='Delete local branch &quot;{0}&quot;?'}" />
-
-              <StackPanel Grid.Row="0" Grid.Column="1" Grid.RowSpan="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                <Button Content="Cancel" Command="{Binding CancelDeleteLocalBranchCommand}" />
-                <Button Content="Delete Branch"
-                        Background="#DC2626"
-                        Foreground="White"
-                        Command="{Binding ConfirmDeleteLocalBranchCommand}" />
-              </StackPanel>
-
-              <StackPanel Grid.Row="1" Grid.Column="0" Orientation="Horizontal" Spacing="12">
-                <CheckBox Content="Force delete (-D)"
-                          IsChecked="{Binding ForceDeleteBranch, Mode=TwoWay}" />
-              </StackPanel>
-            </Grid>
-          </Border>
-        </Grid>
-
-        <!-- Main Body -->
-        <Grid Grid.Row="2">
+      <Grid Grid.Column="2" Margin="14,12,14,12">
 
           <!-- Empty State when no project tabs are open -->
           <Border IsVisible="{Binding !HasRepositories}"
@@ -706,10 +624,10 @@
 
                     <Border Classes="pill"
                             IsVisible="{Binding SelectedWorktree.HasAhead}"
-                            Background="{DynamicResource AccentPillBgBrush}">
+                            Background="{DynamicResource OutgoingPillBgBrush}">
                       <TextBlock Classes="pill-text mono"
-                                 Text="{Binding SelectedWorktree.AheadText}"
-                                 Foreground="{DynamicResource AccentPillFgBrush}" />
+                                 Text="{Binding SelectedWorktree.AheadBadgeText}"
+                                 Foreground="{DynamicResource OutgoingPillFgBrush}" />
                     </Border>
                   </WrapPanel>
 
@@ -722,6 +640,13 @@
                             FontSize="12"
                             Command="{Binding PullSelectedWorktreeCommand}"
                             ToolTip.Tip="Pull changes from upstream (git pull)" />
+                    <Button Content="{Binding SelectedWorktreePushLabel}"
+                            Classes.accent="{Binding HighlightPushButton}"
+                            IsEnabled="{Binding CanPushSelectedWorktree}"
+                            Padding="10,4"
+                            FontSize="12"
+                            Command="{Binding PushSelectedWorktreeCommand}"
+                            ToolTip.Tip="Push outgoing commits to remote (git push)" />
                     <Button Classes="icon-btn"
                             Command="{Binding OpenSelectedInTerminalCommand}"
                             ToolTip.Tip="Open in Terminal">
@@ -826,10 +751,10 @@
 
                     <Border Classes="pill"
                             IsVisible="{Binding SelectedLocalBranch.HasAhead}"
-                            Background="{DynamicResource AccentPillBgBrush}">
+                            Background="{DynamicResource OutgoingPillBgBrush}">
                       <TextBlock Classes="pill-text mono"
-                                 Text="{Binding SelectedLocalBranch.AheadText}"
-                                 Foreground="{DynamicResource AccentPillFgBrush}" />
+                                 Text="{Binding SelectedLocalBranch.AheadBadgeText}"
+                                 Foreground="{DynamicResource OutgoingPillFgBrush}" />
                     </Border>
                   </WrapPanel>
 
@@ -841,6 +766,13 @@
                             FontSize="12"
                             Command="{Binding PullSelectedLocalBranchCommand}"
                             ToolTip.Tip="Pull updates into this local branch from its upstream" />
+                    <Button Content="{Binding SelectedLocalBranchPushLabel}"
+                            Classes.accent="{Binding HighlightPushButton}"
+                            IsEnabled="{Binding CanPushSelectedLocalBranch}"
+                            Padding="10,4"
+                            FontSize="12"
+                            Command="{Binding PushSelectedLocalBranchCommand}"
+                            ToolTip.Tip="Push local branch commits to remote (git push)" />
                     <Button Content="+ Open as Worktree"
                             Classes="accent"
                             IsVisible="{Binding SelectedLocalBranch.CanOpenAsWorktree}"
@@ -863,7 +795,7 @@
                                FontSize="12"
                                TextTrimming="CharacterEllipsis"
                                Foreground="{DynamicResource SecondaryTextBrush}"
-                               Text="{Binding SelectedLocalBranch.CommitSummary}" />
+                               Text="{Binding SelectedLocalBranch.LastCommitSubject}" />
                     <TextBlock Grid.Column="1"
                                IsVisible="{Binding SelectedLocalBranch.HasUpstream}"
                                Classes="mono"
@@ -989,7 +921,7 @@
                           BorderThickness="0,0,0,1"
                           CornerRadius="8,8,0,0"
                           Padding="10,6">
-                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                    <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8">
                       <TextBlock Grid.Column="0"
                                  Text="COMMITS"
                                  FontSize="11"
@@ -1003,7 +935,19 @@
                                  VerticalAlignment="Center"
                                  Foreground="{DynamicResource SecondaryTextBrush}"
                                  Text="{Binding ActiveCommitsBranchLabel}" />
-                      <StackPanel Grid.Column="2"
+                      <Border Grid.Column="2"
+                              Classes="pill"
+                              IsVisible="{Binding HasOutgoingCommits}"
+                              Background="{DynamicResource OutgoingPillBgBrush}"
+                              Padding="6,1"
+                              VerticalAlignment="Center"
+                              ToolTip.Tip="Commits not yet pushed to remote">
+                        <TextBlock Classes="pill-text mono"
+                                   FontSize="10"
+                                   Text="{Binding OutgoingCommitsBadgeText}"
+                                   Foreground="{DynamicResource OutgoingPillFgBrush}" />
+                      </Border>
+                      <StackPanel Grid.Column="3"
                                   IsVisible="{Binding IsCommitsLoading}"
                                   Orientation="Horizontal"
                                   Spacing="6"
@@ -1049,6 +993,7 @@
                       <ListBox.ItemTemplate>
                         <DataTemplate x:DataType="vm:CommitItemViewModel">
                           <Border Classes="commit-row"
+                                  Classes.outgoing="{Binding IsOutgoing}"
                                   Height="26"
                                   Padding="8,0,10,0"
                                   ToolTip.Tip="{Binding ToolTipSummary}">
@@ -1068,8 +1013,22 @@
                                       Background="{DynamicResource TableRowBorderBrush}"
                                       IsHitTestVisible="False" />
 
-                              <!-- Col 1: Merge Pill + Typed Ref Pills (HEAD, Remote, Local, Tag) + Message -->
+                              <!-- Col 1: Outgoing Pill + Merge Pill + Typed Ref Pills (HEAD, Remote, Local, Tag) + Message -->
                               <DockPanel Grid.Column="1" LastChildFill="True">
+                                <Border DockPanel.Dock="Left"
+                                        Classes="pill"
+                                        IsVisible="{Binding IsOutgoing}"
+                                        Background="{DynamicResource OutgoingPillBgBrush}"
+                                        Margin="0,0,5,0"
+                                        Padding="4,1"
+                                        VerticalAlignment="Center"
+                                        ToolTip.Tip="Outgoing commit (not yet pushed)">
+                                  <TextBlock Classes="pill-text mono"
+                                             FontSize="10"
+                                             Text="↑"
+                                             Foreground="{DynamicResource OutgoingPillFgBrush}" />
+                                </Border>
+
                                 <Border DockPanel.Dock="Left"
                                         Classes="pill"
                                         IsVisible="{Binding IsMerge}"
@@ -1162,74 +1121,71 @@
                       ClipToBounds="True">
                 <Grid RowDefinitions="Auto,Auto,*">
 
-                  <!-- Selected Commit Info Bar (SHA copiable, author, time, title, optional description, More...) -->
+                  <!-- Selected Commit Info Bar (Author, Time, Details, Title, optional collapsible Description) -->
                   <Border Grid.Row="0"
                           IsVisible="{Binding HasSelectedRealCommit}"
                           Background="{DynamicResource CardElevatedBrush}"
                           BorderBrush="{DynamicResource SubtleBorderBrush}"
                           BorderThickness="0,0,0,1"
                           Padding="10,8">
-                    <StackPanel Spacing="5">
-                      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
-                        <Button Grid.Column="0"
-                                HorizontalAlignment="Left"
-                                Padding="7,2"
-                                CornerRadius="5"
-                                Command="{Binding CopyActiveCommitShaCommand}"
-                                ToolTip.Tip="{Binding ActiveCommitFullSha, StringFormat='Click to copy full SHA: {0}'}">
-                          <StackPanel Orientation="Horizontal" Spacing="5">
-                            <TextBlock Classes="mono"
-                                       FontSize="11.5"
-                                       FontWeight="SemiBold"
-                                       Foreground="{DynamicResource AccentPillFgBrush}"
-                                       Text="{Binding ActiveCommitShaButtonText}" />
-                            <PathIcon Width="11"
-                                      Height="11"
-                                      VerticalAlignment="Center"
-                                      Foreground="{DynamicResource MutedTextBrush}"
-                                      Data="M16,1 L4,1 C2.9,1 2,1.9 2,3 L2,17 L4,17 L4,3 L16,3 Z M19,5 L8,5 C6.9,5 6,5.9 6,7 L6,21 C6,22.1 6.9,23 8,23 L19,23 C20.1,23 21,22.1 21,21 L21,7 C21,5.9 20.1,5 19,5 Z M19,21 L8,21 L8,7 L19,7 Z" />
-                          </StackPanel>
-                        </Button>
-
-                        <Button Grid.Column="1"
-                                Content="More..."
-                                Padding="8,2"
-                                FontSize="11"
-                                Command="{Binding OpenActiveCommitDetailsCommand}"
-                                ToolTip.Tip="View full commit details, author vs committer, cherry-pick info, branches, trailers" />
-                      </Grid>
-
-                      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <StackPanel Spacing="4">
+                      <!-- Top Row: Author | Timestamp | Details -->
+                      <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
                         <TextBlock Grid.Column="0"
                                    Text="{Binding ActiveCommitAuthor}"
                                    FontSize="11.5"
                                    FontWeight="Medium"
                                    TextTrimming="CharacterEllipsis"
+                                   VerticalAlignment="Center"
                                    Foreground="{DynamicResource PrimaryTextBrush}"
                                    ToolTip.Tip="{Binding ActiveCommitAuthor}" />
                         <TextBlock Grid.Column="1"
                                    Classes="mono"
                                    Text="{Binding ActiveCommitTimestamp}"
-                                   FontSize="11"
-                                   Foreground="{DynamicResource SecondaryTextBrush}"
+                                   FontSize="10.5"
+                                   VerticalAlignment="Center"
+                                   Foreground="{DynamicResource MutedTextBrush}"
                                    ToolTip.Tip="{Binding ActiveCommitFullTimestamp}" />
+                        <Button Grid.Column="2"
+                                Content="Details"
+                                Padding="7,1"
+                                FontSize="11"
+                                VerticalAlignment="Center"
+                                Command="{Binding OpenActiveCommitDetailsCommand}"
+                                ToolTip.Tip="View full commit details (SHA, committer, cherry-pick info, branches, trailers)" />
                       </Grid>
 
+                      <!-- Commit Title -->
                       <TextBlock Text="{Binding ActiveCommitSubject}"
                                  FontSize="12"
                                  FontWeight="SemiBold"
                                  TextWrapping="Wrap"
                                  Foreground="{DynamicResource PrimaryTextBrush}" />
 
-                      <ScrollViewer IsVisible="{Binding HasActiveCommitBody}"
-                                    MaxHeight="96"
-                                    HorizontalScrollBarVisibility="Disabled"
-                                    VerticalScrollBarVisibility="Auto">
-                        <TextBlock Text="{Binding ActiveCommitBody}"
-                                   FontSize="11.5"
-                                   TextWrapping="Wrap"
-                                   Foreground="{DynamicResource SecondaryTextBrush}" />
-                      </ScrollViewer>
+                      <!-- Optional Commit Description with collapse/expand -->
+                      <StackPanel IsVisible="{Binding HasActiveCommitBody}" Spacing="2">
+                        <ScrollViewer MaxHeight="220"
+                                      HorizontalScrollBarVisibility="Disabled"
+                                      VerticalScrollBarVisibility="Auto">
+                          <TextBlock Text="{Binding ActiveCommitBodyDisplay}"
+                                     FontSize="11.5"
+                                     TextWrapping="Wrap"
+                                     Foreground="{DynamicResource SecondaryTextBrush}" />
+                        </ScrollViewer>
+
+                        <Button IsVisible="{Binding IsActiveCommitBodyLong}"
+                                Content="{Binding CommitBodyToggleLabel}"
+                                Command="{Binding ToggleCommitBodyExpandedCommand}"
+                                HorizontalAlignment="Left"
+                                Padding="0"
+                                MinHeight="0"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                FontSize="11"
+                                FontWeight="SemiBold"
+                                Foreground="{DynamicResource AccentPillFgBrush}"
+                                Cursor="Hand" />
+                      </StackPanel>
                     </StackPanel>
                   </Border>
 
@@ -1429,7 +1385,6 @@
               </Border>
             </Grid>
           </Grid>
-        </Grid>
       </Grid>
     </Grid>
   </Grid>

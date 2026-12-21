@@ -335,6 +335,64 @@ public sealed class GitWorktreeService
             .ToList();
     }
 
+    public async Task<HashSet<string>> GetOutgoingCommitShasAsync(
+        string worktreeOrRepoPath,
+        string localRef,
+        string? upstreamRef,
+        int aheadCount,
+        int limit = 80,
+        CancellationToken cancellationToken = default)
+    {
+        var resultSet = new HashSet<string>(StringComparer.Ordinal);
+        if (string.IsNullOrWhiteSpace(localRef))
+        {
+            return resultSet;
+        }
+
+        IReadOnlyList<string> args;
+        if (!string.IsNullOrWhiteSpace(upstreamRef))
+        {
+            if (aheadCount <= 0)
+            {
+                return resultSet;
+            }
+
+            args = ["rev-list", "-n", limit.ToString(CultureInfo.InvariantCulture), $"{upstreamRef}..{localRef}"];
+        }
+        else
+        {
+            // No upstream yet: highlight local commits not present on any remote, only if at least one remote ref exists.
+            var hasRemotes = await _git.RunAsync(
+                worktreeOrRepoPath,
+                ["for-each-ref", "--count=1", "--format=%(refname)", "refs/remotes"],
+                cancellationToken).ConfigureAwait(false);
+
+            if (!hasRemotes.IsSuccess || string.IsNullOrWhiteSpace(hasRemotes.StandardOutput))
+            {
+                return resultSet;
+            }
+
+            args = ["rev-list", "-n", limit.ToString(CultureInfo.InvariantCulture), localRef, "--not", "--remotes"];
+        }
+
+        var revRes = await _git.RunAsync(worktreeOrRepoPath, args, cancellationToken).ConfigureAwait(false);
+        if (!revRes.IsSuccess || string.IsNullOrWhiteSpace(revRes.StandardOutput))
+        {
+            return resultSet;
+        }
+
+        foreach (var line in revRes.StandardOutput.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            var sha = line.Trim();
+            if (sha.Length > 0)
+            {
+                resultSet.Add(sha);
+            }
+        }
+
+        return resultSet;
+    }
+
     public async Task<GitCommandResult> FetchAsync(
         string repoPath,
         CancellationToken cancellationToken = default)
@@ -401,6 +459,116 @@ public sealed class GitWorktreeService
             cancellationToken,
             timeoutMs: 60000,
             isReadOnly: false);
+    }
+
+    public async Task<GitCommandResult> PushWorktreeAsync(
+        string worktreePath,
+        bool hasUpstream,
+        CancellationToken cancellationToken = default)
+    {
+        if (hasUpstream)
+        {
+            return await _git.RunAsync(
+                worktreePath,
+                ["push"],
+                cancellationToken,
+                timeoutMs: 60000,
+                isReadOnly: false);
+        }
+
+        var defaultRemote = await GetDefaultRemoteAsync(worktreePath, cancellationToken);
+        if (string.IsNullOrWhiteSpace(defaultRemote))
+        {
+            return new GitCommandResult(
+                -1,
+                string.Empty,
+                "No Git remote is configured for this repository.");
+        }
+
+        return await _git.RunAsync(
+            worktreePath,
+            ["push", "-u", defaultRemote, "HEAD"],
+            cancellationToken,
+            timeoutMs: 60000,
+            isReadOnly: false);
+    }
+
+    public async Task<GitCommandResult> PushLocalBranchAsync(
+        string repoPath,
+        string branchName,
+        bool hasUpstream,
+        string? checkedOutWorktreePath = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (!string.IsNullOrWhiteSpace(checkedOutWorktreePath) && Directory.Exists(checkedOutWorktreePath))
+        {
+            return await PushWorktreeAsync(checkedOutWorktreePath, hasUpstream, cancellationToken);
+        }
+
+        if (hasUpstream)
+        {
+            var remoteRes = await _git.RunAsync(repoPath, ["config", "--get", $"branch.{branchName}.remote"], cancellationToken);
+            var mergeRes = await _git.RunAsync(repoPath, ["config", "--get", $"branch.{branchName}.merge"], cancellationToken);
+
+            var remote = remoteRes.IsSuccess ? remoteRes.StandardOutput.Trim() : string.Empty;
+            var mergeRef = mergeRes.IsSuccess ? mergeRes.StandardOutput.Trim() : string.Empty;
+
+            if (!string.IsNullOrWhiteSpace(remote) && !string.IsNullOrWhiteSpace(mergeRef))
+            {
+                const string headsPrefix = "refs/heads/";
+                var remoteBranch = mergeRef.StartsWith(headsPrefix, StringComparison.Ordinal)
+                    ? mergeRef[headsPrefix.Length..]
+                    : mergeRef;
+
+                return await _git.RunAsync(
+                    repoPath,
+                    ["push", remote, $"refs/heads/{branchName}:refs/heads/{remoteBranch}"],
+                    cancellationToken,
+                    timeoutMs: 60000,
+                    isReadOnly: false);
+            }
+        }
+
+        var defaultRemote = await GetDefaultRemoteAsync(repoPath, cancellationToken);
+        if (string.IsNullOrWhiteSpace(defaultRemote))
+        {
+            return new GitCommandResult(
+                -1,
+                string.Empty,
+                "No Git remote is configured for this repository.");
+        }
+
+        return await _git.RunAsync(
+            repoPath,
+            ["push", "-u", defaultRemote, $"refs/heads/{branchName}:refs/heads/{branchName}"],
+            cancellationToken,
+            timeoutMs: 60000,
+            isReadOnly: false);
+    }
+
+    private async Task<string?> GetDefaultRemoteAsync(
+        string worktreeOrRepoPath,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _git.RunAsync(worktreeOrRepoPath, ["remote"], cancellationToken).ConfigureAwait(false);
+        if (!result.IsSuccess || string.IsNullOrWhiteSpace(result.StandardOutput))
+        {
+            return null;
+        }
+
+        var remotes = result.StandardOutput
+            .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
+            .Select(r => r.Trim())
+            .Where(r => r.Length > 0)
+            .ToList();
+
+        if (remotes.Count == 0)
+        {
+            return null;
+        }
+
+        return remotes.FirstOrDefault(r => r.Equals("origin", StringComparison.OrdinalIgnoreCase))
+            ?? remotes[0];
     }
 
     public async Task<CommitDetails?> GetCommitDetailsAsync(

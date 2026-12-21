@@ -44,6 +44,7 @@ public sealed class CommitItemViewModel
     public CommitGraphRow? GraphRow { get; }
     public bool IsBranchHead { get; }
     public bool IsRemoteTip { get; }
+    public bool IsOutgoing { get; }
 
     public string Key => Model.IsUncommitted
         ? UncommittedKey
@@ -87,11 +88,13 @@ public sealed class CommitItemViewModel
         CommitGraphRow? graphRow = null,
         bool isBranchHead = false,
         string? activeBranchName = null,
-        string? activeUpstreamBranch = null)
+        string? activeUpstreamBranch = null,
+        bool isOutgoing = false)
     {
         Model = model;
         GraphRow = graphRow;
         IsBranchHead = isBranchHead;
+        IsOutgoing = !model.IsUncommitted && !model.IsIncoming && isOutgoing;
 
         Decorations = model.Decorations
             .Select(d =>
