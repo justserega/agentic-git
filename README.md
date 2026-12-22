@@ -1,6 +1,6 @@
 # Agit
 
-**Agit** (*Agentic Git*) is a worktree-first desktop Git client built for parallel AI-agent development.
+**Agit** (*Agentic Git*) is a worktree-first desktop Git client for **Windows and macOS**, built for parallel AI-agent development.
 
 ![Agit screenshot](docs/screenshot.jpg)
 
@@ -15,6 +15,10 @@ That workflow breaks down when AI coding agents work in parallel across multiple
 - **Coordinate work across worktrees** — track incoming and outgoing commits, pull or push branches, merge or checkout into a specific worktree, or spin up a new worktree on demand.
 
 Agit puts worktrees and branches front and center so you can supervise parallel work without constantly switching folders or interrupting running agents.
+
+## Focused on Review
+
+You may notice that Agit intentionally omits some classic Git client features — such as manual staging, committing, or interactive rebase. In an agentic workflow, AI agents handle those routine Git operations themselves; Agit is focused on helping you **review their changes quickly and clearly** across every worktree and branch.
 
 ## Highlights
 
