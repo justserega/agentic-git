@@ -19,6 +19,11 @@ public sealed partial class MainWindow : Window
 {
     private bool _initialized;
     private ContextMenu? _localBranchContextMenu;
+    private MainWindowViewModel? _subscribedViewModel;
+    private bool _upcomingSectionVisible;
+    private bool _hasCustomUpcomingSplit;
+    private GridLength _savedUpcomingRowHeight = new(0.45, GridUnitType.Star);
+    private GridLength _savedCommitsRowHeight = new(0.55, GridUnitType.Star);
 
     public MainWindow()
     {
@@ -36,8 +41,103 @@ public sealed partial class MainWindow : Window
         }
 
         Opened += OnWindowOpened;
+        Closed += OnWindowClosed;
         PropertyChanged += OnWindowPropertyChanged;
         KeyDown += OnWindowKeyDown;
+    }
+
+    private void OnWindowClosed(object? sender, EventArgs e)
+    {
+        if (_subscribedViewModel is not null)
+        {
+            _subscribedViewModel.PropertyChanged -= OnViewModelPropertyChanged;
+            _subscribedViewModel = null;
+        }
+    }
+
+    private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (sender is MainWindowViewModel vm
+            && e.PropertyName is nameof(MainWindowViewModel.HasIncomingCommits)
+                or nameof(MainWindowViewModel.IncomingCommits))
+        {
+            if (Dispatcher.UIThread.CheckAccess())
+            {
+                UpdateUpcomingCommitsRowLayout(vm);
+            }
+            else
+            {
+                Dispatcher.UIThread.Post(() => UpdateUpcomingCommitsRowLayout(vm));
+            }
+        }
+    }
+
+    private void OnUpcomingSplitterDragCompleted(object? sender, VectorEventArgs e)
+    {
+        if (!_upcomingSectionVisible)
+        {
+            return;
+        }
+
+        var upcomingRow = CommitsTablesGrid.RowDefinitions[0];
+        var commitsRow = CommitsTablesGrid.RowDefinitions[2];
+        _hasCustomUpcomingSplit = true;
+        _savedUpcomingRowHeight = upcomingRow.Height;
+        _savedCommitsRowHeight = commitsRow.Height;
+    }
+
+    private void UpdateUpcomingCommitsRowLayout(MainWindowViewModel vm)
+    {
+        var upcomingRow = CommitsTablesGrid.RowDefinitions[0];
+        var commitsRow = CommitsTablesGrid.RowDefinitions[2];
+
+        if (!vm.HasIncomingCommits)
+        {
+            if (_upcomingSectionVisible && _hasCustomUpcomingSplit)
+            {
+                _savedUpcomingRowHeight = upcomingRow.Height;
+                _savedCommitsRowHeight = commitsRow.Height;
+            }
+
+            _upcomingSectionVisible = false;
+            upcomingRow.MinHeight = 0;
+            upcomingRow.Height = new GridLength(0, GridUnitType.Pixel);
+            commitsRow.Height = new GridLength(1, GridUnitType.Star);
+            return;
+        }
+
+        upcomingRow.MinHeight = 54;
+
+        if (!_upcomingSectionVisible)
+        {
+            _upcomingSectionVisible = true;
+            if (_hasCustomUpcomingSplit)
+            {
+                upcomingRow.Height = _savedUpcomingRowHeight;
+                commitsRow.Height = _savedCommitsRowHeight;
+            }
+            else
+            {
+                ApplyDefaultUpcomingSplit(vm.IncomingCommits.Count, upcomingRow, commitsRow);
+            }
+        }
+        else if (!_hasCustomUpcomingSplit)
+        {
+            ApplyDefaultUpcomingSplit(vm.IncomingCommits.Count, upcomingRow, commitsRow);
+        }
+    }
+
+    private void ApplyDefaultUpcomingSplit(int incomingCount, RowDefinition upcomingRow, RowDefinition commitsRow)
+    {
+        var totalHeight = CommitsTablesGrid.Bounds.Height > 110
+            ? CommitsTablesGrid.Bounds.Height
+            : 220;
+        var visibleRows = Math.Clamp(incomingCount, 1, 3);
+        var desiredHeight = 33 + visibleRows * 26 + 2;
+        var ratio = Math.Clamp(desiredHeight / totalHeight, 0.25, 0.55);
+
+        upcomingRow.Height = new GridLength(ratio, GridUnitType.Star);
+        commitsRow.Height = new GridLength(1.0 - ratio, GridUnitType.Star);
     }
 
     private void OnWindowKeyDown(object? sender, KeyEventArgs e)
@@ -227,6 +327,10 @@ public sealed partial class MainWindow : Window
 
         _initialized = true;
 
+        _subscribedViewModel = vm;
+        vm.PropertyChanged += OnViewModelPropertyChanged;
+        UpdateUpcomingCommitsRowLayout(vm);
+
         vm.PickFolderAsync = async () =>
         {
             var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
@@ -342,6 +446,157 @@ public sealed partial class MainWindow : Window
             folder.IsExpanded = !folder.IsExpanded;
             e.Handled = true;
         }
+    }
+
+    private void OnRemoteBranchTreeDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        var treeViewItem = (e.Source as Visual)?.FindAncestorOfType<TreeViewItem>(includeSelf: true);
+        if (treeViewItem?.DataContext is RemoteBranchTreeNodeViewModel { IsFolder: true } folder)
+        {
+            folder.IsExpanded = !folder.IsExpanded;
+            e.Handled = true;
+        }
+    }
+
+    private void OnRemoteBranchContextRequested(object? sender, ContextRequestedEventArgs e)
+    {
+        var treeViewItem = (e.Source as Visual)?.FindAncestorOfType<TreeViewItem>(includeSelf: true);
+        if (treeViewItem?.DataContext is not RemoteBranchTreeNodeViewModel { Branch: { } remoteBranch } ||
+            DataContext is not MainWindowViewModel vm)
+        {
+            return;
+        }
+
+        _localBranchContextMenu?.Close();
+
+        var menu = new ContextMenu
+        {
+            Placement = e.TryGetPosition(treeViewItem, out _)
+                ? PlacementMode.Pointer
+                : PlacementMode.BottomEdgeAlignedLeft
+        };
+
+        var worktrees = vm.AllWorktrees
+            .Where(w => !w.IsBare && w.DirectoryExists)
+            .ToList();
+
+        var localName = remoteBranch.LocalBranchName ?? remoteBranch.ShortBranchName;
+
+        // 1. Checkout > [worktrees] + New Worktree...
+        var checkoutMenu = new MenuItem { Header = "Checkout" };
+        if (worktrees.Count == 0)
+        {
+            checkoutMenu.Items.Add(new MenuItem { Header = "(no worktrees)", IsEnabled = false });
+        }
+        else
+        {
+            foreach (var wt in worktrees)
+            {
+                var isAlreadyHere = !wt.IsDetached &&
+                                    wt.BranchName.Equals(localName, StringComparison.Ordinal);
+                var isCheckedOutElsewhere = remoteBranch.IsCheckedOutInWorktree &&
+                                            !isAlreadyHere &&
+                                            !string.IsNullOrWhiteSpace(remoteBranch.CheckedOutWorktreePath) &&
+                                            Directory.Exists(remoteBranch.CheckedOutWorktreePath);
+
+                var suffix = isAlreadyHere ? "✓ current" : null;
+                var item = new MenuItem
+                {
+                    Header = BuildWorktreeMenuHeader(wt, suffix),
+                    IsEnabled = !isAlreadyHere && !isCheckedOutElsewhere
+                };
+
+                if (isCheckedOutElsewhere)
+                {
+                    ToolTip.SetTip(item, $"Branch \"{localName}\" is already checked out in \"{remoteBranch.CheckedOutWorktreeAlias}\"");
+                }
+
+                var targetWt = wt;
+                item.Click += (_, _) => _ = vm.CheckoutRemoteBranchInWorktreeAsync(remoteBranch, targetWt);
+                checkoutMenu.Items.Add(item);
+            }
+        }
+
+        checkoutMenu.Items.Add(new Separator());
+
+        var newWorktreeItem = new MenuItem
+        {
+            Header = "+ New Worktree...",
+            FontWeight = FontWeight.SemiBold,
+            IsEnabled = remoteBranch.CanOpenAsWorktree
+        };
+
+        if (!remoteBranch.CanOpenAsWorktree)
+        {
+            ToolTip.SetTip(newWorktreeItem, $"Branch \"{localName}\" is already checked out in \"{remoteBranch.CheckedOutWorktreeAlias}\"");
+        }
+        else
+        {
+            newWorktreeItem.Foreground = GetThemeBrush("AccentPillFgBrush", Brushes.DodgerBlue);
+            newWorktreeItem.Click += (_, _) => vm.OpenRemoteBranchAsWorktreeCommand.Execute(remoteBranch);
+        }
+
+        checkoutMenu.Items.Add(newWorktreeItem);
+        menu.Items.Add(checkoutMenu);
+
+        // 2. Create Local Branch (without creating a worktree)
+        var createLocalItem = new MenuItem();
+        if (remoteBranch.HasLocalBranch)
+        {
+            createLocalItem.Header = "Create Local Branch (exists)";
+            createLocalItem.IsEnabled = false;
+            ToolTip.SetTip(createLocalItem, $"Local branch \"{remoteBranch.LocalBranchName}\" already exists");
+        }
+        else
+        {
+            createLocalItem.Header = "Create Local Branch";
+            ToolTip.SetTip(createLocalItem, $"Create local tracking branch \"{remoteBranch.ShortBranchName}\" without opening a worktree (git branch --track)");
+            createLocalItem.Click += (_, _) => vm.CreateLocalBranchFromRemoteCommand.Execute(remoteBranch);
+        }
+
+        menu.Items.Add(createLocalItem);
+
+        // 3. Merge > [worktrees]
+        var mergeMenu = new MenuItem { Header = "Merge" };
+        if (worktrees.Count == 0)
+        {
+            mergeMenu.Items.Add(new MenuItem { Header = "(no worktrees)", IsEnabled = false });
+        }
+        else
+        {
+            foreach (var wt in worktrees)
+            {
+                var item = new MenuItem
+                {
+                    Header = BuildWorktreeMenuHeader(wt, null)
+                };
+
+                var targetWt = wt;
+                item.Click += (_, _) => _ = vm.MergeRemoteBranchIntoWorktreeAsync(remoteBranch, targetWt);
+                mergeMenu.Items.Add(item);
+            }
+        }
+
+        menu.Items.Add(mergeMenu);
+
+        // 3. Copy Name + Delete Remote Branch
+        menu.Items.Add(new Separator());
+
+        var copyItem = new MenuItem { Header = "Copy Name" };
+        copyItem.Click += (_, _) => vm.CopySelectedRemoteBranchNameCommand.Execute(remoteBranch);
+        menu.Items.Add(copyItem);
+
+        var deleteItem = new MenuItem
+        {
+            Header = "Delete Remote Branch",
+            Foreground = new SolidColorBrush(Color.Parse("#DC2626"))
+        };
+        deleteItem.Click += (_, _) => vm.RequestDeleteRemoteBranchCommand.Execute(remoteBranch);
+        menu.Items.Add(deleteItem);
+
+        _localBranchContextMenu = menu;
+        e.Handled = true;
+        menu.Open(treeViewItem);
     }
 
     private void OnLocalBranchContextRequested(object? sender, ContextRequestedEventArgs e)
@@ -486,13 +741,14 @@ public sealed partial class MainWindow : Window
         var panel = new StackPanel
         {
             Orientation = Orientation.Horizontal,
-            Spacing = 6,
+            Spacing = 5,
             VerticalAlignment = VerticalAlignment.Center
         };
 
         panel.Children.Add(new TextBlock
         {
             Text = wt.WorktreeAlias,
+            FontSize = 12,
             FontWeight = FontWeight.SemiBold,
             Foreground = primaryBrush,
             VerticalAlignment = VerticalAlignment.Center
@@ -501,6 +757,7 @@ public sealed partial class MainWindow : Window
         panel.Children.Add(new TextBlock
         {
             Text = "—",
+            FontSize = 12,
             Foreground = mutedBrush,
             VerticalAlignment = VerticalAlignment.Center
         });
@@ -508,6 +765,7 @@ public sealed partial class MainWindow : Window
         var branchText = new TextBlock
         {
             Text = wt.BranchName,
+            FontSize = 12,
             Foreground = accentBrush,
             VerticalAlignment = VerticalAlignment.Center
         };
@@ -518,7 +776,7 @@ public sealed partial class MainWindow : Window
             panel.Children.Add(new TextBlock
             {
                 Text = $"• {wt.TotalChanges}",
-                FontSize = 11,
+                FontSize = 10.5,
                 Foreground = dirtyBrush,
                 VerticalAlignment = VerticalAlignment.Center
             });
@@ -529,7 +787,7 @@ public sealed partial class MainWindow : Window
             panel.Children.Add(new TextBlock
             {
                 Text = $"({statusSuffix})",
-                FontSize = 11,
+                FontSize = 10.5,
                 Foreground = mutedBrush,
                 VerticalAlignment = VerticalAlignment.Center
             });

@@ -7,6 +7,19 @@
     <ResourceDictionary>
       <FontFamily x:Key="MonoFont">Cascadia Mono, Cascadia Code, Consolas, JetBrains Mono, Menlo, monospace</FontFamily>
 
+      <!-- Compact ContextMenu / MenuFlyout metrics matching Agit's 12px UI -->
+      <Thickness x:Key="MenuFlyoutPresenterThemePadding">0,2</Thickness>
+      <Thickness x:Key="MenuFlyoutScrollerMargin">0,1</Thickness>
+      <Thickness x:Key="MenuFlyoutItemMargin">3,1</Thickness>
+      <Thickness x:Key="MenuFlyoutItemThemePadding">8,4,8,4</Thickness>
+      <Thickness x:Key="MenuFlyoutItemThemePaddingNarrow">8,3,8,3</Thickness>
+      <Thickness x:Key="MenuFlyoutItemChevronMargin">12,0,0,0</Thickness>
+      <Thickness x:Key="MenuFlyoutSeparatorMargin">0,2</Thickness>
+      <Thickness x:Key="MenuFlyoutSeparatorThemePadding">-3,0,-3,0</Thickness>
+      <x:Double x:Key="MenuFlyoutThemeMinHeight">24</x:Double>
+      <x:Double x:Key="MenuItemChevronSize">8.5</x:Double>
+      <x:Double x:Key="FlyoutThemeMinHeight">28</x:Double>
+
       <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Light">
           <SolidColorBrush x:Key="AppBackgroundBrush" Color="#F5F7FA" />
@@ -494,13 +507,34 @@
       <Setter Property="Foreground" Value="#FFFFFF" />
     </Style>
 
-    <!-- Compact Icon Buttons (Terminal, Explorer, VS Code) -->
+    <!-- Compact Icon Buttons (Terminal, Explorer, VS Code, Actions) -->
     <Style Selector="Button.icon-btn">
       <Setter Property="Width" Value="30" />
       <Setter Property="Height" Value="28" />
       <Setter Property="Padding" Value="0" />
       <Setter Property="HorizontalContentAlignment" Value="Center" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+
+    <!-- Compact Context Menus & MenuFlyouts matching app typography -->
+    <Style Selector="ContextMenu">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="MinHeight" Value="0" />
+    </Style>
+
+    <Style Selector="MenuFlyoutPresenter">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="MinHeight" Value="0" />
+    </Style>
+
+    <Style Selector="MenuItem">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="MinHeight" Value="24" />
+      <Setter Property="Padding" Value="8,4" />
+    </Style>
+
+    <Style Selector="MenuItem.danger:not(:disabled)">
+      <Setter Property="Foreground" Value="#DC2626" />
     </Style>
 
     <!-- Compact Inline Commit Search Box -->

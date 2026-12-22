@@ -663,6 +663,67 @@ public static partial class GitWorktreeParser
         return branches;
     }
 
+    public static IReadOnlyList<RemoteBranchInfo> ParseRemoteBranches(string output)
+    {
+        var branches = new List<RemoteBranchInfo>();
+        if (string.IsNullOrWhiteSpace(output))
+        {
+            return branches;
+        }
+
+        foreach (var record in output.Split('\u001e', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var trimmed = record.TrimStart('\r', '\n');
+            if (string.IsNullOrWhiteSpace(trimmed))
+            {
+                continue;
+            }
+
+            var fields = trimmed.Split('\u001f');
+            if (fields.Length < 5)
+            {
+                continue;
+            }
+
+            var fullName = fields[0].Trim();
+            if (string.IsNullOrWhiteSpace(fullName)
+                || fullName.EndsWith("/HEAD", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var slashIdx = fullName.IndexOf('/');
+            if (slashIdx <= 0 || slashIdx >= fullName.Length - 1)
+            {
+                continue;
+            }
+
+            var remoteName = fullName[..slashIdx];
+            var shortBranchName = fullName[(slashIdx + 1)..];
+            var shortSha = fields[1].Trim();
+            var subject = fields[2].Trim();
+            var author = fields[3].Trim();
+            DateTimeOffset? date = DateTimeOffset.TryParse(
+                fields[4].Trim(),
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.RoundtripKind,
+                out var parsedDate)
+                ? parsedDate
+                : null;
+
+            branches.Add(new RemoteBranchInfo(
+                FullName: fullName,
+                RemoteName: remoteName,
+                ShortBranchName: shortBranchName,
+                ShortSha: shortSha,
+                LastCommitSubject: subject,
+                LastCommitAuthor: author,
+                LastCommitDate: date));
+        }
+
+        return branches;
+    }
+
     public static string FormatBranchName(string? branchRef, bool isDetached, bool isBare)
     {
         if (isBare)

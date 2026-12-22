@@ -99,6 +99,36 @@ public sealed partial class CreateWorktreeViewModel : ViewModelBase
         TargetPath = SuggestWorktreePath(repositoryRootPath, branchName);
     }
 
+    public void InitializeForRemoteBranch(
+        GitWorktreeService gitService,
+        string repositoryRootPath,
+        string remoteBranchFullName,
+        string localBranchName,
+        IReadOnlyList<string> branches)
+    {
+        _gitService = gitService;
+        _repositoryRootPath = repositoryRootPath;
+        _customPathEdited = false;
+        CreateNewBranch = true;
+        BranchName = localBranchName;
+        ErrorMessage = null;
+        IsSubmitting = false;
+
+        AvailableBranches.Clear();
+        foreach (var branch in branches)
+        {
+            AvailableBranches.Add(branch);
+        }
+
+        if (!AvailableBranches.Contains(remoteBranchFullName, StringComparer.Ordinal))
+        {
+            AvailableBranches.Insert(0, remoteBranchFullName);
+        }
+
+        SelectedBaseRef = remoteBranchFullName;
+        TargetPath = SuggestWorktreePath(repositoryRootPath, localBranchName);
+    }
+
     public void MarkTargetPathManuallyEdited()
     {
         _customPathEdited = true;

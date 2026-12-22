@@ -29,6 +29,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private bool _disposed;
     private List<WorktreeItemViewModel> _allLoadedWorktrees = [];
     private List<LocalBranchItemViewModel> _allLoadedBranches = [];
+    private List<RemoteBranchItemViewModel> _allLoadedRemoteBranches = [];
     private IReadOnlyList<CommitItemViewModel> _allLoadedCommits = [];
     private IReadOnlyList<CommitItemViewModel> _allLoadedIncomingCommits = [];
     private HashSet<string> _loadedOutgoingShas = new(StringComparer.Ordinal);
@@ -38,10 +39,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private HashSet<string> _loadedLocalBranchNames = new(StringComparer.Ordinal);
     private HashSet<string> _loadedTrackedUpstreamBranches = new(StringComparer.Ordinal);
     private readonly HashSet<string> _collapsedBranchFolders = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _collapsedRemoteBranchFolders = new(StringComparer.Ordinal);
     private bool _branchTreeWasSearchExpanded;
+    private bool _remoteBranchTreeWasSearchExpanded;
     private bool _suppressSelectionReload;
     private bool _suppressWorktreeSelectionSideEffects;
     private bool _suppressBranchSelectionSideEffects;
+    private bool _suppressRemoteBranchSelectionSideEffects;
     private bool _suppressCommitSelectionSideEffects;
     private bool _suppressFileSelectionSideEffects;
     private string? _loadedDiffScopeKey;
@@ -61,6 +65,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     public ObservableCollection<RepositoryItemViewModel> Repositories { get; } = [];
     public ObservableCollection<WorktreeItemViewModel> FilteredWorktrees { get; } = [];
     public ObservableCollection<LocalBranchItemViewModel> FilteredLocalBranches { get; } = [];
+    public ObservableCollection<RemoteBranchItemViewModel> FilteredRemoteBranches { get; } = [];
     public ObservableCollection<ChangedFileViewModel> ActiveChangedFiles { get; } = [];
 
     [ObservableProperty]
@@ -92,6 +97,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private LocalBranchTreeNodeViewModel? _selectedLocalBranchTreeNode;
 
     [ObservableProperty]
+    private IReadOnlyList<RemoteBranchTreeNodeViewModel> _remoteBranchTree = [];
+
+    [ObservableProperty]
+    private RemoteBranchTreeNodeViewModel? _selectedRemoteBranchTreeNode;
+
+    [ObservableProperty]
     private IReadOnlyList<ChangedFileTreeNodeViewModel> _activeChangedFileTree = [];
 
     [ObservableProperty]
@@ -108,6 +119,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasSelectedWorktree))]
+    [NotifyPropertyChangedFor(nameof(HasSelectedLocalBranch))]
+    [NotifyPropertyChangedFor(nameof(HasSelectedRemoteBranch))]
     [NotifyPropertyChangedFor(nameof(HasActiveInspector))]
     [NotifyPropertyChangedFor(nameof(ActiveCommitsBranchLabel))]
     [NotifyPropertyChangedFor(nameof(ActiveIncomingCount))]
@@ -122,6 +135,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasSelectedLocalBranch))]
+    [NotifyPropertyChangedFor(nameof(HasSelectedRemoteBranch))]
     [NotifyPropertyChangedFor(nameof(HasActiveInspector))]
     [NotifyPropertyChangedFor(nameof(ActiveCommitsBranchLabel))]
     [NotifyPropertyChangedFor(nameof(ActiveIncomingCount))]
@@ -133,6 +147,15 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     [NotifyPropertyChangedFor(nameof(SelectedLocalBranchPushLabel))]
     [NotifyPropertyChangedFor(nameof(HighlightPushButton))]
     private LocalBranchItemViewModel? _selectedLocalBranch;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSelectedRemoteBranch))]
+    [NotifyPropertyChangedFor(nameof(HasActiveInspector))]
+    [NotifyPropertyChangedFor(nameof(ActiveCommitsBranchLabel))]
+    [NotifyPropertyChangedFor(nameof(ActiveIncomingCount))]
+    [NotifyPropertyChangedFor(nameof(HasActiveIncoming))]
+    [NotifyPropertyChangedFor(nameof(ActiveIncomingLabel))]
+    private RemoteBranchItemViewModel? _selectedRemoteBranch;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(FilesSectionHeader))]
@@ -299,11 +322,15 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     [ObservableProperty]
     private int _totalLocalBranchesCount;
 
+    [ObservableProperty]
+    private int _totalRemoteBranchesCount;
+
     public IReadOnlyList<WorktreeItemViewModel> AllWorktrees => _allLoadedWorktrees;
     public bool HasRepositories => Repositories.Count > 0;
     public bool HasSelectedWorktree => SelectedWorktree is not null;
     public bool HasSelectedLocalBranch => SelectedLocalBranch is not null && SelectedWorktree is null;
-    public bool HasActiveInspector => SelectedWorktree is not null || SelectedLocalBranch is not null;
+    public bool HasSelectedRemoteBranch => SelectedRemoteBranch is not null && SelectedWorktree is null && SelectedLocalBranch is null;
+    public bool HasActiveInspector => SelectedWorktree is not null || SelectedLocalBranch is not null || SelectedRemoteBranch is not null;
     public bool HasActiveChangedFiles => ActiveChangedFiles.Count > 0;
     public int ActiveChangedFilesCount => ActiveChangedFiles.Count;
     public bool HasIncomingCommits => IncomingCommits.Count > 0;
@@ -367,9 +394,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     public bool CanCreateWorktree => SelectedRepository is not null;
     public bool HasFilteredWorktrees => FilteredWorktrees.Count > 0;
     public bool HasFilteredLocalBranches => FilteredLocalBranches.Count > 0;
+    public bool HasFilteredRemoteBranches => FilteredRemoteBranches.Count > 0;
 
     public string ActiveCommitsBranchLabel => SelectedWorktree?.BranchName
         ?? SelectedLocalBranch?.Name
+        ?? SelectedRemoteBranch?.FullName
         ?? string.Empty;
 
     public string FilesSectionHeader => ActiveSelectedCommit switch
@@ -442,7 +471,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         ? $"wt:{SelectedWorktree.Path}"
         : SelectedLocalBranch is not null
             ? $"branch:{SelectedRepository?.RootPath}|{SelectedLocalBranch.Name}"
-            : null;
+            : SelectedRemoteBranch is not null
+                ? $"remote:{SelectedRepository?.RootPath}|{SelectedRemoteBranch.FullName}"
+                : null;
 
     public MainWindowViewModel()
         : this(new GitWorktreeService(), new RepositoryStore(), new ShellLauncher())
@@ -541,7 +572,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         }
 
         _collapsedBranchFolders.Clear();
+        _collapsedRemoteBranchFolders.Clear();
         _branchTreeWasSearchExpanded = false;
+        _remoteBranchTreeWasSearchExpanded = false;
         CommitSearchQuery = string.Empty;
 
         SaveState();
@@ -655,21 +688,25 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         if (value is not null)
         {
             _suppressBranchSelectionSideEffects = true;
+            _suppressRemoteBranchSelectionSideEffects = true;
             try
             {
                 SelectedLocalBranch = null;
                 SelectedLocalBranchTreeNode = null;
+                SelectedRemoteBranch = null;
+                SelectedRemoteBranchTreeNode = null;
             }
             finally
             {
                 _suppressBranchSelectionSideEffects = false;
+                _suppressRemoteBranchSelectionSideEffects = false;
             }
 
             IsCommitsLoading = true;
             ClearCommitAndDiffState();
             _ = LoadCommitsForActiveSelectionAsync(silent: false);
         }
-        else if (SelectedLocalBranch is null)
+        else if (SelectedLocalBranch is null && SelectedRemoteBranch is null)
         {
             ClearCommitAndDiffState();
         }
@@ -685,20 +722,24 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         if (value is not null)
         {
             _suppressWorktreeSelectionSideEffects = true;
+            _suppressRemoteBranchSelectionSideEffects = true;
             try
             {
                 SelectedWorktree = null;
+                SelectedRemoteBranch = null;
+                SelectedRemoteBranchTreeNode = null;
             }
             finally
             {
                 _suppressWorktreeSelectionSideEffects = false;
+                _suppressRemoteBranchSelectionSideEffects = false;
             }
 
             IsCommitsLoading = true;
             ClearCommitAndDiffState();
             _ = LoadCommitsForActiveSelectionAsync(silent: false);
         }
-        else if (SelectedWorktree is null)
+        else if (SelectedWorktree is null && SelectedRemoteBranch is null)
         {
             ClearCommitAndDiffState();
         }
@@ -714,6 +755,52 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         if (value?.Branch is not null)
         {
             SelectedLocalBranch = value.Branch;
+        }
+    }
+
+    partial void OnSelectedRemoteBranchChanged(RemoteBranchItemViewModel? value)
+    {
+        if (_suppressRemoteBranchSelectionSideEffects)
+        {
+            return;
+        }
+
+        if (value is not null)
+        {
+            _suppressWorktreeSelectionSideEffects = true;
+            _suppressBranchSelectionSideEffects = true;
+            try
+            {
+                SelectedWorktree = null;
+                SelectedLocalBranch = null;
+                SelectedLocalBranchTreeNode = null;
+            }
+            finally
+            {
+                _suppressWorktreeSelectionSideEffects = false;
+                _suppressBranchSelectionSideEffects = false;
+            }
+
+            IsCommitsLoading = true;
+            ClearCommitAndDiffState();
+            _ = LoadCommitsForActiveSelectionAsync(silent: false);
+        }
+        else if (SelectedWorktree is null && SelectedLocalBranch is null)
+        {
+            ClearCommitAndDiffState();
+        }
+    }
+
+    partial void OnSelectedRemoteBranchTreeNodeChanged(RemoteBranchTreeNodeViewModel? value)
+    {
+        if (_suppressRemoteBranchSelectionSideEffects)
+        {
+            return;
+        }
+
+        if (value?.Branch is not null)
+        {
+            SelectedRemoteBranch = value.Branch;
         }
     }
 
@@ -862,6 +949,59 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     }
 
     [RelayCommand]
+    private async Task OpenRemoteBranchAsWorktreeAsync(RemoteBranchItemViewModel? remoteBranch)
+    {
+        var targetBranch = remoteBranch ?? SelectedRemoteBranch;
+        var targetRepo = SelectedRepository;
+        if (targetBranch is null || targetRepo is null || !targetBranch.CanOpenAsWorktree)
+        {
+            return;
+        }
+
+        var branches = await _gitService.GetBranchesAsync(targetRepo.RootPath);
+        if (targetBranch.HasLocalBranch && !string.IsNullOrWhiteSpace(targetBranch.LocalBranchName))
+        {
+            CreateWorktree.InitializeForExistingBranch(_gitService, targetRepo.RootPath, targetBranch.LocalBranchName, branches);
+        }
+        else
+        {
+            CreateWorktree.InitializeForRemoteBranch(
+                _gitService,
+                targetRepo.RootPath,
+                targetBranch.FullName,
+                targetBranch.ShortBranchName,
+                branches);
+        }
+
+        await RunCreateWorktreeModalAsync();
+    }
+
+    [RelayCommand]
+    private void JumpToRemoteBranchWorktree(RemoteBranchItemViewModel? remoteBranch)
+    {
+        var targetBranch = remoteBranch ?? SelectedRemoteBranch;
+        if (targetBranch is null || string.IsNullOrWhiteSpace(targetBranch.CheckedOutWorktreePath))
+        {
+            return;
+        }
+
+        var wt = FilteredWorktrees.FirstOrDefault(w =>
+            w.Path.Equals(targetBranch.CheckedOutWorktreePath, StringComparison.OrdinalIgnoreCase));
+
+        if (wt is null)
+        {
+            SearchQuery = string.Empty;
+            wt = FilteredWorktrees.FirstOrDefault(w =>
+                w.Path.Equals(targetBranch.CheckedOutWorktreePath, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (wt is not null)
+        {
+            SelectedWorktree = wt;
+        }
+    }
+
+    [RelayCommand]
     private async Task ShowActiveRefInfoAsync()
     {
         if (ShowConfirmDialogAsync is null)
@@ -942,6 +1082,48 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 showCancelButton: false);
 
             await ShowConfirmDialogAsync(vm);
+            return;
+        }
+
+        if (SelectedRemoteBranch is { } remoteBranch)
+        {
+            var lines = new List<string>
+            {
+                $"Remote:   {remoteBranch.RemoteName}",
+                $"Branch:   {remoteBranch.ShortBranchName}",
+                $"Full Ref: {remoteBranch.FullName}",
+                $"Head:     {remoteBranch.ShortSha}"
+            };
+
+            if (remoteBranch.HasLocalBranch)
+            {
+                lines.Add($"Local:    {remoteBranch.LocalBranchName}");
+            }
+
+            if (remoteBranch.IsCheckedOutInWorktree)
+            {
+                lines.Add($"Worktree: {remoteBranch.CheckedOutWorktreeAlias} ({remoteBranch.CheckedOutWorktreePath})");
+            }
+
+            if (!string.IsNullOrWhiteSpace(remoteBranch.LastCommitSubject))
+            {
+                lines.Add($"Commit:   {remoteBranch.LastCommitSubject}");
+            }
+
+            if (!string.IsNullOrWhiteSpace(remoteBranch.LastCommitAuthor))
+            {
+                lines.Add($"Author:   {remoteBranch.LastCommitAuthor} ({remoteBranch.ActivityText})");
+            }
+
+            var vm = new ConfirmActionViewModel(
+                title: "Remote Branch Info",
+                message: remoteBranch.FullName,
+                detail: string.Join(Environment.NewLine, lines),
+                detailIsMonospace: true,
+                confirmButtonText: "Close",
+                showCancelButton: false);
+
+            await ShowConfirmDialogAsync(vm);
         }
     }
 
@@ -956,6 +1138,19 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
         await CopyToClipboardAsync(targetBranch.Name);
         StatusMessage = $"Copied branch name: {targetBranch.Name}";
+    }
+
+    [RelayCommand]
+    private async Task CopySelectedRemoteBranchNameAsync(RemoteBranchItemViewModel? remoteBranch)
+    {
+        var targetBranch = remoteBranch ?? SelectedRemoteBranch;
+        if (targetBranch is null || CopyToClipboardAsync is null)
+        {
+            return;
+        }
+
+        await CopyToClipboardAsync(targetBranch.FullName);
+        StatusMessage = $"Copied remote branch name: {targetBranch.FullName}";
     }
 
     [RelayCommand]
@@ -1989,6 +2184,220 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     }
 
     [RelayCommand]
+    private async Task CreateLocalBranchFromRemoteAsync(RemoteBranchItemViewModel? remoteBranch)
+    {
+        var target = remoteBranch ?? SelectedRemoteBranch;
+        if (target is null || target.HasLocalBranch || IsGlobalBusy)
+        {
+            return;
+        }
+
+        IsLoading = true;
+        StatusMessage = $"Creating local branch \"{target.ShortBranchName}\" tracking {target.FullName}...";
+
+        string? errorToShow = null;
+        try
+        {
+            var result = await _gitService.CreateLocalBranchFromRemoteAsync(
+                target.RepositoryRootPath,
+                target.ShortBranchName,
+                target.FullName);
+
+            if (!result.IsSuccess)
+            {
+                errorToShow = result.CombinedError;
+            }
+            else
+            {
+                StatusMessage = $"Created local branch \"{target.ShortBranchName}\" tracking {target.FullName}.";
+            }
+        }
+        catch (Exception ex)
+        {
+            errorToShow = ex.Message;
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+
+        await RefreshWorktreesAsync();
+
+        if (!string.IsNullOrWhiteSpace(errorToShow))
+        {
+            StatusMessage = $"Failed to create local branch \"{target.ShortBranchName}\"";
+            await ShowErrorModalAsync(
+                "Create Local Branch Failed",
+                $"Could not create local branch \"{target.ShortBranchName}\" from \"{target.FullName}\".",
+                errorToShow);
+            return;
+        }
+
+        var createdLocal = FilteredLocalBranches.FirstOrDefault(b =>
+            b.Name.Equals(target.ShortBranchName, StringComparison.Ordinal));
+        if (createdLocal is not null)
+        {
+            SelectedLocalBranch = createdLocal;
+            SelectedLocalBranchTreeNode = LocalBranchTreeNodeViewModel.FindBranchNode(LocalBranchTree, createdLocal.Name);
+        }
+    }
+
+    public async Task CheckoutRemoteBranchInWorktreeAsync(RemoteBranchItemViewModel remoteBranch, WorktreeItemViewModel worktree)
+    {
+        if (IsGlobalBusy || worktree.IsBare || !worktree.DirectoryExists)
+        {
+            return;
+        }
+
+        var localName = remoteBranch.LocalBranchName ?? remoteBranch.ShortBranchName;
+        var localExists = remoteBranch.HasLocalBranch;
+
+        IsLoading = true;
+        StatusMessage = $"Checking out \"{remoteBranch.FullName}\" in {worktree.WorktreeAlias}...";
+
+        string? errorToShow = null;
+        try
+        {
+            var result = await _gitService.CheckoutRemoteBranchInWorktreeAsync(
+                worktree.Path,
+                localName,
+                remoteBranch.FullName,
+                localExists);
+            if (!result.IsSuccess)
+            {
+                errorToShow = result.CombinedError;
+            }
+            else
+            {
+                StatusMessage = $"Checked out \"{localName}\" from {remoteBranch.FullName} in {worktree.WorktreeAlias}.";
+            }
+        }
+        catch (Exception ex)
+        {
+            errorToShow = ex.Message;
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+
+        await RefreshWorktreesAsync();
+
+        if (!string.IsNullOrWhiteSpace(errorToShow))
+        {
+            StatusMessage = $"Checkout failed for \"{remoteBranch.FullName}\"";
+            await ShowErrorModalAsync(
+                "Checkout Failed",
+                $"Could not checkout \"{remoteBranch.FullName}\" in {worktree.WorktreeAlias}.",
+                errorToShow);
+            return;
+        }
+
+        var updated = FilteredWorktrees.FirstOrDefault(w =>
+            w.Path.Equals(worktree.Path, StringComparison.OrdinalIgnoreCase));
+        if (updated is not null)
+        {
+            SelectedWorktree = updated;
+        }
+    }
+
+    public async Task MergeRemoteBranchIntoWorktreeAsync(RemoteBranchItemViewModel remoteBranch, WorktreeItemViewModel worktree)
+    {
+        if (IsGlobalBusy || worktree.IsBare || !worktree.DirectoryExists)
+        {
+            return;
+        }
+
+        IsLoading = true;
+        StatusMessage = $"Merging \"{remoteBranch.FullName}\" into {worktree.WorktreeAlias} ({worktree.BranchName})...";
+
+        string? errorToShow = null;
+        try
+        {
+            var result = await _gitService.MergeBranchIntoWorktreeAsync(worktree.Path, remoteBranch.FullName);
+            if (!result.IsSuccess)
+            {
+                errorToShow = result.CombinedError;
+            }
+            else
+            {
+                var summaryLine = result.StandardOutput
+                    .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                    .FirstOrDefault()?.Trim();
+                StatusMessage = string.IsNullOrWhiteSpace(summaryLine)
+                    ? $"Merged \"{remoteBranch.FullName}\" into {worktree.WorktreeAlias} ({worktree.BranchName})."
+                    : $"Merge into {worktree.WorktreeAlias}: {summaryLine}";
+            }
+        }
+        catch (Exception ex)
+        {
+            errorToShow = ex.Message;
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+
+        await RefreshWorktreesAsync();
+
+        var updated = FilteredWorktrees.FirstOrDefault(w =>
+            w.Path.Equals(worktree.Path, StringComparison.OrdinalIgnoreCase));
+        if (updated is not null)
+        {
+            SelectedWorktree = updated;
+        }
+
+        if (!string.IsNullOrWhiteSpace(errorToShow))
+        {
+            StatusMessage = $"Merge of \"{remoteBranch.FullName}\" into {worktree.WorktreeAlias} had errors";
+            await ShowErrorModalAsync(
+                "Merge Failed",
+                $"Could not cleanly merge \"{remoteBranch.FullName}\" into {worktree.WorktreeAlias} ({worktree.BranchName}).",
+                errorToShow);
+        }
+    }
+
+    [RelayCommand]
+    private async Task RequestDeleteRemoteBranchAsync(RemoteBranchItemViewModel? remoteBranch)
+    {
+        var target = remoteBranch ?? SelectedRemoteBranch;
+        if (target is null)
+        {
+            return;
+        }
+
+        var detail = string.IsNullOrWhiteSpace(target.LastCommitSubject)
+            ? $"git push {target.RemoteName} --delete {target.ShortBranchName}"
+            : $"Last commit: {target.LastCommitSubject}\n\ngit push {target.RemoteName} --delete {target.ShortBranchName}";
+
+        var dialogVm = new ConfirmActionViewModel(
+            title: "Delete Remote Branch",
+            message: $"Delete remote branch \"{target.FullName}\" from \"{target.RemoteName}\"?",
+            detail: detail,
+            detailIsMonospace: true,
+            confirmButtonText: "Delete Remote Branch",
+            isDestructive: true,
+            showCancelButton: true,
+            executeAsync: async _ =>
+            {
+                var result = await _gitService.DeleteRemoteBranchAsync(
+                    target.RepositoryRootPath,
+                    target.RemoteName,
+                    target.ShortBranchName);
+
+                return result.IsSuccess
+                    ? new ConfirmActionOutcome(true)
+                    : new ConfirmActionOutcome(false, result.CombinedError);
+            });
+
+        if (await RunConfirmDialogAsync(dialogVm))
+        {
+            StatusMessage = $"Deleted remote branch \"{target.FullName}\".";
+            await RefreshWorktreesAsync();
+        }
+    }
+
+    [RelayCommand]
     private async Task ToggleLockWorktreeAsync(WorktreeItemViewModel? worktree)
     {
         var target = worktree ?? SelectedWorktree;
@@ -2172,16 +2581,24 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         {
             _allLoadedWorktrees.Clear();
             _allLoadedBranches.Clear();
+            _allLoadedRemoteBranches.Clear();
             FilteredWorktrees.Clear();
             FilteredLocalBranches.Clear();
+            FilteredRemoteBranches.Clear();
             LocalBranchTree = [];
+            RemoteBranchTree = [];
             SelectedWorktree = null;
             SelectedLocalBranch = null;
             SelectedLocalBranchTreeNode = null;
+            SelectedRemoteBranch = null;
+            SelectedRemoteBranchTreeNode = null;
             _collapsedBranchFolders.Clear();
+            _collapsedRemoteBranchFolders.Clear();
             _branchTreeWasSearchExpanded = false;
+            _remoteBranchTreeWasSearchExpanded = false;
             OnPropertyChanged(nameof(HasFilteredWorktrees));
             OnPropertyChanged(nameof(HasFilteredLocalBranches));
+            OnPropertyChanged(nameof(HasFilteredRemoteBranches));
             ClearCommitAndDiffState();
             UpdateCounters();
             return;
@@ -2195,6 +2612,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
         var prevWorktreePath = SelectedWorktree?.Path;
         var prevBranchName = SelectedLocalBranch?.Name;
+        var prevRemoteBranchName = SelectedRemoteBranch?.FullName;
         var prevCommitKey = ActiveSelectedCommit?.Key;
         var prevFilePath = SelectedChangedFile?.RelativePath;
 
@@ -2202,11 +2620,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         {
             var worktreesTask = _gitService.GetWorktreesAsync(repo.RootPath, ct);
             var branchesTask = _gitService.GetLocalBranchesAsync(repo.RootPath, ct);
-            await Task.WhenAll(worktreesTask, branchesTask);
+            var remoteBranchesTask = _gitService.GetRemoteBranchesAsync(repo.RootPath, ct);
+            await Task.WhenAll(worktreesTask, branchesTask, remoteBranchesTask);
             ct.ThrowIfCancellationRequested();
 
             var items = worktreesTask.Result;
             var localBranches = branchesTask.Result;
+            var remoteBranches = remoteBranchesTask.Result;
 
             repo.WorktreeCount = items.Count;
             repo.DirtyWorktreeCount = items.Count(w => w.IsDirty);
@@ -2238,13 +2658,41 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 })
                 .ToList();
 
+            var localByUpstream = new Dictionary<string, LocalBranchItemViewModel>(StringComparer.Ordinal);
+            var localByName = new Dictionary<string, LocalBranchItemViewModel>(StringComparer.Ordinal);
+            foreach (var lb in _allLoadedBranches)
+            {
+                localByName.TryAdd(lb.Name, lb);
+                if (!string.IsNullOrWhiteSpace(lb.UpstreamBranch))
+                {
+                    localByUpstream.TryAdd(lb.UpstreamBranch, lb);
+                }
+            }
+
+            _allLoadedRemoteBranches = remoteBranches
+                .Select(rb =>
+                {
+                    if (!localByUpstream.TryGetValue(rb.FullName, out var matchedLocal))
+                    {
+                        localByName.TryGetValue(rb.ShortBranchName, out matchedLocal);
+                    }
+
+                    return new RemoteBranchItemViewModel(
+                        rb,
+                        repo.RootPath,
+                        matchedLocal?.Name,
+                        matchedLocal?.CheckedOutWorktreeAlias,
+                        matchedLocal?.CheckedOutWorktreePath);
+                })
+                .ToList();
+
             UpdateCounters();
-            ApplyFilters(prevWorktreePath, prevBranchName, prevCommitKey, prevFilePath, silent);
+            ApplyFilters(prevWorktreePath, prevBranchName, prevRemoteBranchName, prevCommitKey, prevFilePath, silent);
 
             LastRefreshedText = DateTime.Now.ToString("HH:mm:ss");
             if (!silent)
             {
-                StatusMessage = $"{repo.DisplayName}: {_allLoadedWorktrees.Count} worktree(s), {_allLoadedBranches.Count} local branch(es).";
+                StatusMessage = $"{repo.DisplayName}: {_allLoadedWorktrees.Count} worktree(s), {_allLoadedBranches.Count} local, {_allLoadedRemoteBranches.Count} remote branch(es).";
             }
         }
         catch (OperationCanceledException)
@@ -2275,12 +2723,14 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private void ApplyFilters(
         string? preserveWorktreePath = null,
         string? preserveBranchName = null,
+        string? preserveRemoteBranchName = null,
         string? preserveCommitKey = null,
         string? preserveFilePath = null,
         bool silent = false)
     {
         var activeWorktreePath = preserveWorktreePath ?? SelectedWorktree?.Path;
         var activeBranchName = preserveBranchName ?? SelectedLocalBranch?.Name;
+        var activeRemoteBranchName = preserveRemoteBranchName ?? SelectedRemoteBranch?.FullName;
         var activeCommitKey = preserveCommitKey ?? ActiveSelectedCommit?.Key;
         var activeFile = preserveFilePath ?? SelectedChangedFile?.RelativePath;
         var query = SearchQuery.Trim();
@@ -2311,12 +2761,27 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
         var nextBranches = branchSource.ToList();
 
+        // Filter remote branches
+        IEnumerable<RemoteBranchItemViewModel> remoteSource = _allLoadedRemoteBranches;
+        if (!string.IsNullOrWhiteSpace(query))
+        {
+            remoteSource = remoteSource.Where(b =>
+                b.FullName.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                b.LastCommitSubject.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                b.ShortSha.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                (b.CheckedOutWorktreeAlias?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false));
+        }
+
+        var nextRemoteBranches = remoteSource.ToList();
+
         var worktreesUnchanged = AreWorktreeListsEquivalent(FilteredWorktrees, nextWorktrees);
         var branchesUnchanged = AreBranchListsEquivalent(FilteredLocalBranches, nextBranches);
+        var remoteBranchesUnchanged = AreRemoteBranchListsEquivalent(FilteredRemoteBranches, nextRemoteBranches);
         var isSearching = !string.IsNullOrWhiteSpace(query);
         var branchTreeNeedsRebuild = !branchesUnchanged || isSearching != _branchTreeWasSearchExpanded;
+        var remoteTreeNeedsRebuild = !remoteBranchesUnchanged || isSearching != _remoteBranchTreeWasSearchExpanded;
 
-        if (silent && worktreesUnchanged && !branchTreeNeedsRebuild)
+        if (silent && worktreesUnchanged && !branchTreeNeedsRebuild && !remoteTreeNeedsRebuild)
         {
             if (SelectedWorktree is not null && SelectedCommit?.IsUncommitted == true && SelectedChangedFile is not null)
             {
@@ -2330,6 +2795,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
         _suppressWorktreeSelectionSideEffects = true;
         _suppressBranchSelectionSideEffects = true;
+        _suppressRemoteBranchSelectionSideEffects = true;
         try
         {
             if (!worktreesUnchanged)
@@ -2369,19 +2835,64 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 _branchTreeWasSearchExpanded = isSearching;
             }
 
-            // Preserve whichever kind was selected (local branch vs worktree).
-            if (activeBranchName is not null && activeWorktreePath is null)
+            if (remoteTreeNeedsRebuild)
+            {
+                if (!_remoteBranchTreeWasSearchExpanded && RemoteBranchTree.Count > 0)
+                {
+                    _collapsedRemoteBranchFolders.Clear();
+                    RemoteBranchTreeNodeViewModel.CollectCollapsedFolders(RemoteBranchTree, _collapsedRemoteBranchFolders);
+                }
+
+                if (!remoteBranchesUnchanged)
+                {
+                    FilteredRemoteBranches.Clear();
+                    foreach (var item in nextRemoteBranches)
+                    {
+                        FilteredRemoteBranches.Add(item);
+                    }
+
+                    OnPropertyChanged(nameof(HasFilteredRemoteBranches));
+                }
+
+                RemoteBranchTree = RemoteBranchTreeNodeViewModel.BuildTree(
+                    FilteredRemoteBranches,
+                    collapsedFolderPaths: _collapsedRemoteBranchFolders,
+                    expandAll: isSearching);
+                _remoteBranchTreeWasSearchExpanded = isSearching;
+            }
+
+            // Preserve whichever kind was selected (remote branch, local branch, or worktree).
+            if (activeRemoteBranchName is not null && activeWorktreePath is null && activeBranchName is null)
+            {
+                var matchedRemote = FilteredRemoteBranches.FirstOrDefault(b =>
+                    b.FullName.Equals(activeRemoteBranchName, StringComparison.Ordinal));
+                if (matchedRemote is not null)
+                {
+                    SelectedWorktree = null;
+                    SelectedLocalBranch = null;
+                    SelectedRemoteBranch = matchedRemote;
+                }
+                else
+                {
+                    SelectedRemoteBranch = null;
+                    SelectedLocalBranch = null;
+                    SelectedWorktree = FilteredWorktrees.FirstOrDefault();
+                }
+            }
+            else if (activeBranchName is not null && activeWorktreePath is null)
             {
                 var matchedBranch = FilteredLocalBranches.FirstOrDefault(b =>
                     b.Name.Equals(activeBranchName, StringComparison.Ordinal));
                 if (matchedBranch is not null)
                 {
                     SelectedWorktree = null;
+                    SelectedRemoteBranch = null;
                     SelectedLocalBranch = matchedBranch;
                 }
                 else
                 {
                     SelectedLocalBranch = null;
+                    SelectedRemoteBranch = null;
                     SelectedWorktree = FilteredWorktrees.FirstOrDefault();
                 }
             }
@@ -2392,22 +2903,31 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                     : null;
 
                 SelectedLocalBranch = null;
+                SelectedRemoteBranch = null;
                 SelectedWorktree = matchedWt ?? FilteredWorktrees.FirstOrDefault();
 
                 if (SelectedWorktree is null && FilteredLocalBranches.Count > 0)
                 {
                     SelectedLocalBranch = FilteredLocalBranches[0];
                 }
+                else if (SelectedWorktree is null && FilteredRemoteBranches.Count > 0)
+                {
+                    SelectedRemoteBranch = FilteredRemoteBranches[0];
+                }
             }
 
             SelectedLocalBranchTreeNode = SelectedLocalBranch is not null
                 ? LocalBranchTreeNodeViewModel.FindBranchNode(LocalBranchTree, SelectedLocalBranch.Name)
+                : null;
+            SelectedRemoteBranchTreeNode = SelectedRemoteBranch is not null
+                ? RemoteBranchTreeNodeViewModel.FindBranchNode(RemoteBranchTree, SelectedRemoteBranch.FullName)
                 : null;
         }
         finally
         {
             _suppressWorktreeSelectionSideEffects = false;
             _suppressBranchSelectionSideEffects = false;
+            _suppressRemoteBranchSelectionSideEffects = false;
         }
 
         if (!HasActiveInspector)
@@ -2440,6 +2960,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         var gitDir = ActiveGitDirectory;
         var worktree = SelectedWorktree;
         var localBranch = SelectedLocalBranch;
+        var remoteBranch = SelectedRemoteBranch;
 
         if (string.IsNullOrWhiteSpace(gitDir))
         {
@@ -2460,9 +2981,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
         try
         {
-            var revision = worktree is null ? localBranch?.Name : null;
+            var revision = worktree is null ? (localBranch?.Name ?? remoteBranch?.FullName) : null;
             var localRefForCompare = worktree is not null ? "HEAD" : localBranch?.Name;
-            var upstreamRef = worktree?.UpstreamBranch ?? localBranch?.UpstreamBranch;
+            var upstreamRef = worktree?.UpstreamBranch ?? localBranch?.UpstreamBranch ?? remoteBranch?.FullName;
             var behindCount = worktree?.BehindCount ?? localBranch?.BehindCount ?? 0;
             var aheadCount = worktree?.AheadCount ?? localBranch?.AheadCount ?? 0;
 
@@ -3032,6 +3553,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         var gitDir = ActiveGitDirectory;
         var worktree = SelectedWorktree;
         var localBranch = SelectedLocalBranch;
+        var remoteBranch = SelectedRemoteBranch;
         var scopeKey = ActiveScopeKey;
 
         if (string.IsNullOrWhiteSpace(gitDir) || worktree is { IsBare: true } or { DirectoryExists: false })
@@ -3057,7 +3579,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
             ct.ThrowIfCancellationRequested();
 
-            var revision = worktree is null ? localBranch?.Name : null;
+            var revision = worktree is null ? (localBranch?.Name ?? remoteBranch?.FullName) : null;
             var localRefForCompare = worktree is not null ? "HEAD" : localBranch?.Name;
             var upstreamRef = worktree?.UpstreamBranch ?? localBranch?.UpstreamBranch;
             var behindCount = worktree?.BehindCount ?? localBranch?.BehindCount ?? 0;
@@ -3401,6 +3923,31 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         return true;
     }
 
+    private static bool AreRemoteBranchListsEquivalent(
+        IReadOnlyList<RemoteBranchItemViewModel> current,
+        IReadOnlyList<RemoteBranchItemViewModel> next)
+    {
+        if (current.Count != next.Count)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < current.Count; i++)
+        {
+            var a = current[i];
+            var b = next[i];
+            if (a.Model != b.Model
+                || !string.Equals(a.LocalBranchName, b.LocalBranchName, StringComparison.Ordinal)
+                || !string.Equals(a.CheckedOutWorktreeAlias, b.CheckedOutWorktreeAlias, StringComparison.Ordinal)
+                || !string.Equals(a.ActivityText, b.ActivityText, StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     private static bool AreWorktreeListsEquivalent(
         IReadOnlyList<WorktreeItemViewModel> current,
         IReadOnlyList<WorktreeItemViewModel> next)
@@ -3449,6 +3996,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         DirtyWorktreesCount = _allLoadedWorktrees.Count(w => w.IsDirty || w.HasConflicts);
         AgentWorktreesCount = _allLoadedWorktrees.Count(w => w.HasAgentHint);
         TotalLocalBranchesCount = _allLoadedBranches.Count;
+        TotalRemoteBranchesCount = _allLoadedRemoteBranches.Count;
     }
 
     private void ApplyTheme()

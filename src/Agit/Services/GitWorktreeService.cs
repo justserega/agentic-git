@@ -270,6 +270,28 @@ public sealed class GitWorktreeService
         return GitWorktreeParser.ParseLocalBranches(result.StandardOutput);
     }
 
+    public async Task<IReadOnlyList<RemoteBranchInfo>> GetRemoteBranchesAsync(
+        string repoPath,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _git.RunAsync(
+            repoPath,
+            [
+                "for-each-ref",
+                "--sort=-committerdate",
+                "--format=%(refname:short)%1f%(objectname:short)%1f%(contents:subject)%1f%(authorname)%1f%(committerdate:iso-strict)%1e",
+                "refs/remotes"
+            ],
+            cancellationToken).ConfigureAwait(false);
+
+        if (!result.IsSuccess)
+        {
+            return [];
+        }
+
+        return GitWorktreeParser.ParseRemoteBranches(result.StandardOutput);
+    }
+
     public async Task<IReadOnlyList<CommitEntry>> GetCommitsAsync(
         string worktreeOrRepoPath,
         int limit = 80,
@@ -1368,6 +1390,39 @@ public sealed class GitWorktreeService
             isReadOnly: false);
     }
 
+    public async Task<GitCommandResult> CheckoutRemoteBranchInWorktreeAsync(
+        string worktreePath,
+        string localBranchName,
+        string remoteBranchFullName,
+        bool localBranchExists,
+        CancellationToken cancellationToken = default)
+    {
+        string[] args = localBranchExists
+            ? ["switch", localBranchName]
+            : ["switch", "-c", localBranchName, "--track", remoteBranchFullName];
+
+        return await _git.RunAsync(
+            worktreePath,
+            args,
+            cancellationToken,
+            timeoutMs: 30000,
+            isReadOnly: false);
+    }
+
+    public async Task<GitCommandResult> CreateLocalBranchFromRemoteAsync(
+        string repoPath,
+        string localBranchName,
+        string remoteBranchFullName,
+        CancellationToken cancellationToken = default)
+    {
+        return await _git.RunAsync(
+            repoPath,
+            ["branch", "--track", localBranchName, remoteBranchFullName],
+            cancellationToken,
+            timeoutMs: 30000,
+            isReadOnly: false);
+    }
+
     public async Task<GitCommandResult> MergeBranchIntoWorktreeAsync(
         string worktreePath,
         string branchName,
@@ -1392,6 +1447,20 @@ public sealed class GitWorktreeService
             ["branch", force ? "-D" : "-d", "--", branchName],
             cancellationToken,
             timeoutMs: 30000,
+            isReadOnly: false);
+    }
+
+    public async Task<GitCommandResult> DeleteRemoteBranchAsync(
+        string repoPath,
+        string remoteName,
+        string shortBranchName,
+        CancellationToken cancellationToken = default)
+    {
+        return await _git.RunAsync(
+            repoPath,
+            ["push", remoteName, "--delete", shortBranchName],
+            cancellationToken,
+            timeoutMs: 60000,
             isReadOnly: false);
     }
 
