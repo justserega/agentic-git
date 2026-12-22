@@ -35,3 +35,19 @@ Release build:
 ```powershell
 dotnet build src/Agit/Agit.csproj -c Release
 ```
+
+Installers & auto-update packages ([Velopack](https://velopack.io/)):
+
+```powershell
+# Windows (win-x64)
+dotnet tool install -g vpk
+.\scripts\pack-windows.ps1
+```
+
+```bash
+# macOS (osx-arm64 / osx-x64)
+dotnet tool install -g vpk
+./scripts/pack-macos.sh
+```
+
+Tagging a release (`git tag v0.2.0 && git push origin v0.2.0`) runs the GitHub Actions workflow to build Windows (`win-x64`) and macOS (`osx-arm64` & `osx-x64`) installers + delta updates and publish them together into a single GitHub Release, which installed copies of Agit check automatically on startup.

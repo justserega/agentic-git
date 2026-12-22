@@ -6,6 +6,7 @@ using Agit.Models;
 using Agit.Services;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Velopack;
 
 namespace Agit.ViewModels;
 
@@ -14,6 +15,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private readonly GitWorktreeService _gitService;
     private readonly RepositoryStore _store;
     private readonly ShellLauncher _shell;
+    private readonly AppUpdateService _updateService;
     private readonly DispatcherTimer _autoRefreshTimer;
     private readonly DispatcherTimer _autoFetchTimer;
     private readonly HashSet<string> _initialFetchedRepos = new(StringComparer.OrdinalIgnoreCase);
@@ -26,6 +28,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private CancellationTokenSource? _commitSearchCts;
     private CancellationTokenSource? _commitFilesCts;
     private CancellationTokenSource? _diffCts;
+    private CancellationTokenSource? _updateCts;
+    private UpdateInfo? _availableUpdate;
     private bool _disposed;
     private List<WorktreeItemViewModel> _allLoadedWorktrees = [];
     private List<LocalBranchItemViewModel> _allLoadedBranches = [];
@@ -325,6 +329,38 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     [ObservableProperty]
     private int _totalRemoteBranchesCount;
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasAvailableUpdate))]
+    [NotifyPropertyChangedFor(nameof(CanInstallUpdate))]
+    [NotifyPropertyChangedFor(nameof(UpdateButtonLabel))]
+    [NotifyPropertyChangedFor(nameof(UpdateButtonToolTip))]
+    private string? _availableUpdateVersion;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanInstallUpdate))]
+    [NotifyPropertyChangedFor(nameof(UpdateButtonLabel))]
+    private bool _isDownloadingUpdate;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(UpdateButtonLabel))]
+    private int _updateDownloadProgress;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(UpdateButtonLabel))]
+    [NotifyPropertyChangedFor(nameof(UpdateButtonToolTip))]
+    private bool _isUpdateReadyToRestart;
+
+    public bool HasAvailableUpdate => !string.IsNullOrWhiteSpace(AvailableUpdateVersion);
+    public bool CanInstallUpdate => HasAvailableUpdate && !IsDownloadingUpdate;
+    public string UpdateButtonLabel => IsDownloadingUpdate
+        ? $"Updating {UpdateDownloadProgress}%..."
+        : IsUpdateReadyToRestart
+            ? $"Restart v{AvailableUpdateVersion}"
+            : $"Update v{AvailableUpdateVersion}";
+    public string UpdateButtonToolTip => IsUpdateReadyToRestart
+        ? $"Restart Agit to apply v{AvailableUpdateVersion}"
+        : $"Download and install Agit v{AvailableUpdateVersion} (current: v{_updateService.CurrentVersion})";
+
     public IReadOnlyList<WorktreeItemViewModel> AllWorktrees => _allLoadedWorktrees;
     public bool HasRepositories => Repositories.Count > 0;
     public bool HasSelectedWorktree => SelectedWorktree is not null;
@@ -476,15 +512,20 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 : null;
 
     public MainWindowViewModel()
-        : this(new GitWorktreeService(), new RepositoryStore(), new ShellLauncher())
+        : this(new GitWorktreeService(), new RepositoryStore(), new ShellLauncher(), new AppUpdateService())
     {
     }
 
-    public MainWindowViewModel(GitWorktreeService gitService, RepositoryStore store, ShellLauncher shell)
+    public MainWindowViewModel(
+        GitWorktreeService gitService,
+        RepositoryStore store,
+        ShellLauncher shell,
+        AppUpdateService? updateService = null)
     {
         _gitService = gitService;
         _store = store;
         _shell = shell;
+        _updateService = updateService ?? new AppUpdateService();
 
         _autoRefreshTimer = new DispatcherTimer
         {
@@ -561,6 +602,107 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         if (SelectedRepository is not null)
         {
             _ = TriggerInitialFetchIfNeededAsync(SelectedRepository);
+        }
+
+        _ = CheckForUpdatesInBackgroundAsync();
+    }
+
+    private async Task CheckForUpdatesInBackgroundAsync()
+    {
+        if (_disposed || !_updateService.IsInstalled)
+        {
+            return;
+        }
+
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(3));
+            if (_disposed)
+            {
+                return;
+            }
+
+            var update = await _updateService.CheckForUpdatesAsync();
+            if (_disposed || update is null)
+            {
+                return;
+            }
+
+            _availableUpdate = update;
+            AvailableUpdateVersion = update.TargetFullRelease.Version.ToString();
+        }
+        catch
+        {
+            // Silently ignore background update check failures (e.g. offline or rate-limited).
+        }
+    }
+
+    [RelayCommand]
+    private async Task InstallAvailableUpdateAsync()
+    {
+        var update = _availableUpdate;
+        if (update is null || IsDownloadingUpdate)
+        {
+            return;
+        }
+
+        if (IsUpdateReadyToRestart)
+        {
+            _updateService.ApplyUpdatesAndRestart(update);
+            return;
+        }
+
+        CancelAndDispose(ref _updateCts);
+        _updateCts = new CancellationTokenSource();
+        var ct = _updateCts.Token;
+
+        IsDownloadingUpdate = true;
+        UpdateDownloadProgress = 0;
+        StatusMessage = $"Downloading Agit v{AvailableUpdateVersion}...";
+
+        try
+        {
+            await _updateService.DownloadUpdatesAsync(
+                update,
+                progress => Dispatcher.UIThread.Post(() => UpdateDownloadProgress = progress),
+                ct);
+
+            if (_disposed)
+            {
+                return;
+            }
+
+            IsUpdateReadyToRestart = true;
+            IsDownloadingUpdate = false;
+            StatusMessage = $"Agit v{AvailableUpdateVersion} is ready to install.";
+
+            var confirmVm = new ConfirmActionViewModel(
+                title: "Update Ready",
+                message: $"Agit v{AvailableUpdateVersion} has been downloaded.",
+                detail: $"Current version: v{_updateService.CurrentVersion}\nNew version:     v{AvailableUpdateVersion}\n\nRestart Agit now to apply the update?",
+                detailIsMonospace: true,
+                confirmButtonText: "Restart & Update",
+                showCancelButton: true);
+
+            if (await RunConfirmDialogAsync(confirmVm))
+            {
+                _updateService.ApplyUpdatesAndRestart(update);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = "Update download failed";
+            await ShowErrorModalAsync(
+                "Update Failed",
+                $"Could not download Agit v{AvailableUpdateVersion}.",
+                ex.Message);
+        }
+        finally
+        {
+            IsDownloadingUpdate = false;
         }
     }
 
@@ -4034,6 +4176,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         CancelAndDispose(ref _commitSearchCts);
         CancelAndDispose(ref _commitFilesCts);
         CancelAndDispose(ref _diffCts);
+        CancelAndDispose(ref _updateCts);
     }
 
     private static void CancelAndDispose(ref CancellationTokenSource? cts)

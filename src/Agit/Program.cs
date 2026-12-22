@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Threading;
+using Velopack;
 
 namespace Agit;
 
@@ -18,6 +19,10 @@ internal sealed class Program
     [STAThread]
     public static void Main(string[] args)
     {
+        // Must run before single-instance mutex so Velopack install/update/uninstall
+        // hooks can complete cleanly without colliding with a running instance.
+        VelopackApp.Build().Run();
+
         _instanceMutex = new Mutex(initiallyOwned: true, name: MutexName, createdNew: out var createdNew);
         if (!createdNew)
         {

@@ -128,6 +128,14 @@
           <StackPanel Orientation="Horizontal"
                       Spacing="5"
                       VerticalAlignment="Center">
+            <Button IsVisible="{Binding HasAvailableUpdate}"
+                    Content="{Binding UpdateButtonLabel}"
+                    Classes="accent"
+                    IsEnabled="{Binding CanInstallUpdate}"
+                    Padding="8,3"
+                    FontSize="11.5"
+                    Command="{Binding InstallAvailableUpdateCommand}"
+                    ToolTip.Tip="{Binding UpdateButtonToolTip}" />
             <Button Content="{Binding FetchButtonLabel}"
                     IsEnabled="{Binding HasRepositories}"
                     Padding="8,3"
