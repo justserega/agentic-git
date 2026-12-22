@@ -57,3 +57,15 @@ dotnet tool install -g vpk
 ```
 
 Tagging a release (`git tag v0.2.0 && git push origin v0.2.0`) runs the GitHub Actions workflow to build Windows (`win-x64`) and macOS (`osx-arm64` & `osx-x64`) installers + delta updates and publish them together into a single GitHub Release, which installed copies of Agit check automatically on startup.
+
+## Download
+
+Prebuilt installers for **Windows** and **macOS** are available on the [GitHub Releases](https://github.com/justserega/agentic-git/releases) page.
+
+## Code Signing Policy
+
+Free code signing for Windows builds is provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/). See [CODE-SIGNING-POLICY.md](CODE-SIGNING-POLICY.md) for details on team roles, build provenance, and privacy.
+
+## License
+
+MIT — see [LICENSE](LICENSE).

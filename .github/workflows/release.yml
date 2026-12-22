@@ -56,9 +56,105 @@ jobs:
           New-Item -ItemType Directory -Force -Path dist\releases | Out-Null
           vpk download github --repoUrl "https://github.com/${{ github.repository }}" --token "${{ secrets.GITHUB_TOKEN }}" --channel win-x64 --outputDir dist\releases
 
-      - name: Publish and Pack Windows (win-x64)
+      - name: Publish Windows App (win-x64)
         shell: pwsh
-        run: .\scripts\pack-windows.ps1 -Version "${{ needs.resolve-version.outputs.version }}" -Rid win-x64 -OutputDir dist\releases
+        run: |
+          dotnet publish src/Agit/Agit.csproj `
+            -c Release `
+            -r win-x64 `
+            --self-contained true `
+            -p:Version="${{ needs.resolve-version.outputs.version }}" `
+            -o dist\publish\win-x64
+
+      - name: Archive Windows App Binaries for SignPath
+        if: env.SIGNPATH_API_TOKEN != '' && env.SIGNPATH_ORG_ID != ''
+        env:
+          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+          SIGNPATH_ORG_ID: ${{ secrets.SIGNPATH_ORG_ID }}
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist\sign-in | Out-Null
+          Compress-Archive -Path dist\publish\win-x64\Agit.exe, dist\publish\win-x64\Agit.dll -DestinationPath dist\sign-in\agit-app-binaries.zip -Force
+
+      - name: Upload Unsigned App Binaries for SignPath
+        id: upload-unsigned-app
+        if: env.SIGNPATH_API_TOKEN != '' && env.SIGNPATH_ORG_ID != ''
+        env:
+          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+          SIGNPATH_ORG_ID: ${{ secrets.SIGNPATH_ORG_ID }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-win-app-binaries
+          path: dist/sign-in/agit-app-binaries.zip
+          retention-days: 1
+
+      - name: Sign Windows App Binaries via SignPath
+        if: env.SIGNPATH_API_TOKEN != '' && env.SIGNPATH_ORG_ID != ''
+        env:
+          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+          SIGNPATH_ORG_ID: ${{ secrets.SIGNPATH_ORG_ID }}
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ secrets.SIGNPATH_ORG_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'agit' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG || 'release-signing' }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_APP_ARTIFACT_SLUG || 'zip-archive' }}
+          github-artifact-id: ${{ steps.upload-unsigned-app.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: dist/sign-out/app
+
+      - name: Apply Signed App Binaries
+        if: env.SIGNPATH_API_TOKEN != '' && env.SIGNPATH_ORG_ID != ''
+        env:
+          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+          SIGNPATH_ORG_ID: ${{ secrets.SIGNPATH_ORG_ID }}
+        shell: pwsh
+        run: |
+          $signedZip = Get-ChildItem dist\sign-out\app -Filter *.zip | Select-Object -First 1
+          Expand-Archive -Path $signedZip.FullName -DestinationPath dist\publish\win-x64 -Force
+
+      - name: Pack Windows Velopack Release (win-x64)
+        shell: pwsh
+        run: .\scripts\pack-windows.ps1 -Version "${{ needs.resolve-version.outputs.version }}" -Rid win-x64 -OutputDir dist\releases -SkipPublish
+
+      - name: Upload Unsigned Setup.exe for SignPath
+        id: upload-unsigned-setup
+        if: env.SIGNPATH_API_TOKEN != '' && env.SIGNPATH_ORG_ID != ''
+        env:
+          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+          SIGNPATH_ORG_ID: ${{ secrets.SIGNPATH_ORG_ID }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-win-setup
+          path: dist/releases/Agit-win-x64-Setup.exe
+          retention-days: 1
+
+      - name: Sign Setup.exe via SignPath
+        if: env.SIGNPATH_API_TOKEN != '' && env.SIGNPATH_ORG_ID != ''
+        env:
+          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+          SIGNPATH_ORG_ID: ${{ secrets.SIGNPATH_ORG_ID }}
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ secrets.SIGNPATH_ORG_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'agit' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG || 'release-signing' }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_INSTALLER_ARTIFACT_SLUG || 'pe-file' }}
+          github-artifact-id: ${{ steps.upload-unsigned-setup.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: dist/sign-out/setup
+
+      - name: Apply Signed Setup.exe
+        if: env.SIGNPATH_API_TOKEN != '' && env.SIGNPATH_ORG_ID != ''
+        env:
+          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+          SIGNPATH_ORG_ID: ${{ secrets.SIGNPATH_ORG_ID }}
+        shell: pwsh
+        run: |
+          $signedExe = Get-ChildItem dist\sign-out\setup -Filter *.exe | Select-Object -First 1
+          Copy-Item -Path $signedExe.FullName -Destination dist\releases\Agit-win-x64-Setup.exe -Force
 
       - name: Upload Windows Artifacts
         uses: actions/upload-artifact@v4
