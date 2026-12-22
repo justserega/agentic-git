@@ -2,6 +2,8 @@
 
 **Agit** (*Agentic Git*) is a worktree-first desktop Git client built for parallel AI-agent development.
 
+![Agit screenshot](docs/screenshot.jpg)
+
 ## Why Agit?
 
 Traditional Git clients are built around a single working directory: one repository tab, one checked-out branch, one set of local changes.
