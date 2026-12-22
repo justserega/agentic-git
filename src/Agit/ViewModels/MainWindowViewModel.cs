@@ -2756,7 +2756,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         var prevBranchName = SelectedLocalBranch?.Name;
         var prevRemoteBranchName = SelectedRemoteBranch?.FullName;
         var prevCommitKey = ActiveSelectedCommit?.Key;
-        var prevFilePath = SelectedChangedFile?.RelativePath;
+        var prevFilePath = SelectedChangedFile?.SelectionKey;
 
         try
         {
@@ -2874,7 +2874,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         var activeBranchName = preserveBranchName ?? SelectedLocalBranch?.Name;
         var activeRemoteBranchName = preserveRemoteBranchName ?? SelectedRemoteBranch?.FullName;
         var activeCommitKey = preserveCommitKey ?? ActiveSelectedCommit?.Key;
-        var activeFile = preserveFilePath ?? SelectedChangedFile?.RelativePath;
+        var activeFile = preserveFilePath ?? SelectedChangedFile?.SelectionKey;
         var query = SearchQuery.Trim();
 
         // Filter worktrees
@@ -3395,7 +3395,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 nextFiles = await Task.Run(() => rawFiles.Select(f => new ChangedFileViewModel(f)).ToList(), ct);
             }
 
-            var activeFilePath = preserveFilePath ?? SelectedChangedFile?.RelativePath;
+            var activeFilePath = preserveFilePath ?? SelectedChangedFile?.SelectionKey;
 
             if (silent && AreChangedFileListsEquivalent(ActiveChangedFiles, nextFiles))
             {
@@ -3409,7 +3409,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
             var collapsedFolders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             ChangedFileTreeNodeViewModel.CollectCollapsedFolders(ActiveChangedFileTree, collapsedFolders);
-            var nextTree = await Task.Run(() => ChangedFileTreeNodeViewModel.BuildTree(nextFiles, collapsedFolders), ct);
+            var nextTree = await Task.Run(
+                () => commit.IsUncommitted
+                    ? ChangedFileTreeNodeViewModel.BuildUncommittedTree(nextFiles, collapsedFolders)
+                    : ChangedFileTreeNodeViewModel.BuildTree(nextFiles, collapsedFolders),
+                ct);
             ct.ThrowIfCancellationRequested();
 
             _suppressFileSelectionSideEffects = true;
@@ -3473,7 +3477,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         var isSameLoadedDiff = nextFile is not null
             && string.Equals(_loadedDiffScopeKey, ActiveScopeKey, StringComparison.OrdinalIgnoreCase)
             && string.Equals(_loadedDiffCommitKey, commit.Key, StringComparison.OrdinalIgnoreCase)
-            && string.Equals(_loadedDiffFilePath, nextFile.RelativePath, StringComparison.OrdinalIgnoreCase);
+            && string.Equals(_loadedDiffFilePath, nextFile.SelectionKey, StringComparison.OrdinalIgnoreCase);
 
         await LoadDiffForSelectedFileAsync(nextFile, silent: silent || isSameLoadedDiff);
     }
@@ -3505,7 +3509,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         var keepExistingDuringLoad = silent
             && string.Equals(_loadedDiffScopeKey, scopeKey, StringComparison.OrdinalIgnoreCase)
             && string.Equals(_loadedDiffCommitKey, commit.Key, StringComparison.OrdinalIgnoreCase)
-            && string.Equals(_loadedDiffFilePath, file.RelativePath, StringComparison.OrdinalIgnoreCase);
+            && string.Equals(_loadedDiffFilePath, file.SelectionKey, StringComparison.OrdinalIgnoreCase);
 
         if (!keepExistingDuringLoad)
         {
@@ -3516,14 +3520,14 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         try
         {
             var lines = commit.IsUncommitted
-                ? await _gitService.GetFileDiffAsync(gitDir, file.Model, ct)
+                ? await _gitService.GetFileDiffAsync(gitDir, file.Model, ct, file.DiffScope)
                 : await _gitService.GetCommitFileDiffAsync(gitDir, commit.FullSha, file.Model, ct);
 
             ct.ThrowIfCancellationRequested();
 
             _loadedDiffScopeKey = scopeKey;
             _loadedDiffCommitKey = commit.Key;
-            _loadedDiffFilePath = file.RelativePath;
+            _loadedDiffFilePath = file.SelectionKey;
 
             if (keepExistingDuringLoad && AreDiffLinesEqual(DiffLines, lines))
             {

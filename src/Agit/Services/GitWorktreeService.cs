@@ -193,13 +193,27 @@ public sealed class GitWorktreeService
     public async Task<IReadOnlyList<DiffLine>> GetFileDiffAsync(
         string worktreePath,
         ChangedFile file,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        UncommittedDiffScope scope = UncommittedDiffScope.Combined)
     {
+        var repoPath = file.IsInsideSubmodule
+            ? Path.Combine(worktreePath, file.SubmodulePath!.Replace('/', Path.DirectorySeparatorChar))
+            : worktreePath;
+        var repoRelativePath = file.IsInsideSubmodule
+            ? file.SubmoduleRelativePath
+            : file.RelativePath;
+
         if (file.Kind == ChangedFileKind.Untracked)
         {
             return await Task.Run(
-                () => ReadUntrackedPreviewAsync(worktreePath, file.RelativePath, cancellationToken),
+                () => ReadUntrackedPreviewAsync(repoPath, repoRelativePath, file.RelativePath, cancellationToken),
                 cancellationToken).ConfigureAwait(false);
+        }
+
+        if (file.IsSubmoduleEntry)
+        {
+            return await GetSubmoduleEntryDiffAsync(repoPath, repoRelativePath, file, scope, cancellationToken)
+                .ConfigureAwait(false);
         }
 
         var lines = new List<DiffLine>();
@@ -207,25 +221,43 @@ public sealed class GitWorktreeService
         var hasStaged = file.IndexStatus != '.' && file.IndexStatus != '?';
         var hasUnstaged = file.WorkTreeStatus != '.' && file.WorkTreeStatus != '?';
 
-        if (hasStaged)
+        var includeStaged = scope switch
+        {
+            UncommittedDiffScope.Staged => true,
+            UncommittedDiffScope.Unstaged => false,
+            _ => hasStaged
+        };
+
+        var includeUnstaged = scope switch
+        {
+            UncommittedDiffScope.Staged => false,
+            UncommittedDiffScope.Unstaged => true,
+            _ => hasUnstaged || !hasStaged
+        };
+
+        if (includeStaged)
         {
             var staged = await _git.RunAsync(
-                worktreePath,
-                ["diff", "--cached", "--no-color", "--", file.RelativePath],
+                repoPath,
+                ["diff", "--cached", "--no-color", "--", repoRelativePath],
                 cancellationToken).ConfigureAwait(false);
 
             if (staged.IsSuccess && !string.IsNullOrWhiteSpace(staged.StandardOutput))
             {
-                lines.Add(new DiffLine(DiffLineKind.Info, "=== Staged changes (index) ==="));
+                if (scope == UncommittedDiffScope.Combined)
+                {
+                    lines.Add(new DiffLine(DiffLineKind.Info, "=== Staged changes (index) ==="));
+                }
+
                 lines.AddRange(GitWorktreeParser.ParseDiff(staged.StandardOutput));
             }
         }
 
-        if (hasUnstaged || !hasStaged)
+        if (includeUnstaged)
         {
             var unstaged = await _git.RunAsync(
-                worktreePath,
-                ["diff", "--no-color", "--", file.RelativePath],
+                repoPath,
+                ["diff", "--no-color", "--", repoRelativePath],
                 cancellationToken).ConfigureAwait(false);
 
             if (unstaged.IsSuccess && !string.IsNullOrWhiteSpace(unstaged.StandardOutput))
@@ -246,6 +278,190 @@ public sealed class GitWorktreeService
         }
 
         return lines;
+    }
+
+    private async Task<IReadOnlyList<DiffLine>> GetSubmoduleEntryDiffAsync(
+        string repoPath,
+        string repoRelativePath,
+        ChangedFile file,
+        UncommittedDiffScope scope,
+        CancellationToken cancellationToken)
+    {
+        var lines = new List<DiffLine>();
+
+        var hasStaged = file.IndexStatus != '.' && file.IndexStatus != '?';
+        var hasUnstaged = file.WorkTreeStatus != '.' && file.WorkTreeStatus != '?';
+
+        var includeStaged = scope switch
+        {
+            UncommittedDiffScope.Staged => true,
+            UncommittedDiffScope.Unstaged => false,
+            _ => hasStaged
+        };
+
+        var includeUnstaged = scope switch
+        {
+            UncommittedDiffScope.Staged => false,
+            UncommittedDiffScope.Unstaged => true,
+            _ => hasUnstaged || !hasStaged
+        };
+
+        if (includeStaged)
+        {
+            var stagedLines = await RunSubmoduleDiffSectionAsync(
+                repoPath,
+                repoRelativePath,
+                cached: true,
+                cancellationToken).ConfigureAwait(false);
+
+            if (stagedLines.Count > 0)
+            {
+                if (scope == UncommittedDiffScope.Combined)
+                {
+                    lines.Add(new DiffLine(DiffLineKind.Info, "=== Staged submodule changes (index) ==="));
+                }
+
+                lines.AddRange(stagedLines);
+            }
+        }
+
+        if (includeUnstaged)
+        {
+            var unstagedLines = await RunSubmoduleDiffSectionAsync(
+                repoPath,
+                repoRelativePath,
+                cached: false,
+                cancellationToken).ConfigureAwait(false);
+
+            if (unstagedLines.Count > 0)
+            {
+                if (lines.Count > 0)
+                {
+                    lines.Add(new DiffLine(DiffLineKind.Info, string.Empty));
+                    lines.Add(new DiffLine(DiffLineKind.Info, "=== Unstaged submodule changes (working tree) ==="));
+                }
+
+                lines.AddRange(unstagedLines);
+            }
+        }
+
+        if (lines.Count == 0)
+        {
+            lines.Add(new DiffLine(DiffLineKind.Info, "No textual diff available for this submodule."));
+        }
+
+        return TruncateDiffLines(lines, maxDiffLines: 4000);
+    }
+
+    private async Task<IReadOnlyList<DiffLine>> RunSubmoduleDiffSectionAsync(
+        string repoPath,
+        string repoRelativePath,
+        bool cached,
+        CancellationToken cancellationToken)
+    {
+        List<string> BuildArgs(string? submoduleMode)
+        {
+            var args = new List<string> { "diff" };
+            if (cached)
+            {
+                args.Add("--cached");
+            }
+
+            args.Add("--no-color");
+            if (!string.IsNullOrEmpty(submoduleMode))
+            {
+                args.Add($"--submodule={submoduleMode}");
+            }
+
+            args.Add("--");
+            args.Add(repoRelativePath);
+            return args;
+        }
+
+        var logTask = _git.RunAsync(repoPath, BuildArgs("log"), cancellationToken);
+        var diffTask = _git.RunAsync(repoPath, BuildArgs("diff"), cancellationToken);
+        await Task.WhenAll(logTask, diffTask).ConfigureAwait(false);
+
+        var combined = CombineSubmoduleLogAndDiff(
+            logTask.Result.IsSuccess ? logTask.Result.StandardOutput : string.Empty,
+            diffTask.Result.IsSuccess ? diffTask.Result.StandardOutput : string.Empty);
+
+        if (combined.Count > 0)
+        {
+            return combined;
+        }
+
+        var fallback = await _git.RunAsync(repoPath, BuildArgs(null), cancellationToken).ConfigureAwait(false);
+        return fallback.IsSuccess && !string.IsNullOrWhiteSpace(fallback.StandardOutput)
+            ? GitWorktreeParser.ParseDiff(fallback.StandardOutput)
+            : [];
+    }
+
+    private static List<DiffLine> CombineSubmoduleLogAndDiff(string logOutput, string diffOutput)
+    {
+        var result = new List<DiffLine>();
+        var logLines = string.IsNullOrWhiteSpace(logOutput)
+            ? []
+            : logOutput.Replace("\r\n", "\n").Split('\n', StringSplitOptions.RemoveEmptyEntries);
+
+        var hasLogDetails = logLines.Length > 1
+            || (logLines.Length == 1 && !string.IsNullOrWhiteSpace(logLines[0]));
+
+        if (hasLogDetails)
+        {
+            foreach (var raw in logLines)
+            {
+                result.Add(new DiffLine(DiffLineKind.Info, raw));
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(diffOutput))
+        {
+            var parsedDiff = GitWorktreeParser.ParseDiff(diffOutput);
+            if (parsedDiff.Count > 0)
+            {
+                // Avoid repeating the identical first "Submodule <path> ..." header line if log already displayed it.
+                var startIndex = 0;
+                if (result.Count > 0
+                    && parsedDiff[0].Kind == DiffLineKind.Info
+                    && string.Equals(parsedDiff[0].Text.Trim(), result[0].Text.Trim(), StringComparison.Ordinal))
+                {
+                    startIndex = 1;
+                }
+
+                if (startIndex < parsedDiff.Count)
+                {
+                    if (result.Count > 0)
+                    {
+                        result.Add(new DiffLine(DiffLineKind.Info, string.Empty));
+                    }
+
+                    for (var i = startIndex; i < parsedDiff.Count; i++)
+                    {
+                        result.Add(parsedDiff[i]);
+                    }
+                }
+            }
+        }
+
+        return result;
+    }
+
+    private static IReadOnlyList<DiffLine> TruncateDiffLines(IReadOnlyList<DiffLine> lines, int maxDiffLines)
+    {
+        if (lines.Count <= maxDiffLines)
+        {
+            return lines;
+        }
+
+        var truncated = new List<DiffLine>(maxDiffLines + 1);
+        for (var i = 0; i < maxDiffLines; i++)
+        {
+            truncated.Add(lines[i]);
+        }
+
+        truncated.Add(new DiffLine(DiffLineKind.Info, $"... diff truncated ({lines.Count - maxDiffLines} more lines)"));
+        return truncated;
     }
 
     public async Task<IReadOnlyList<LocalBranchInfo>> GetLocalBranchesAsync(
@@ -1243,7 +1459,7 @@ public sealed class GitWorktreeService
     {
         var result = await _git.RunAsync(
             worktreePath,
-            ["diff-tree", "--no-commit-id", "--name-status", "-r", "-m", "--first-parent", "--root", "-M", commitSha],
+            ["diff-tree", "--no-commit-id", "--raw", "-r", "-m", "--first-parent", "--root", "-M", commitSha],
             cancellationToken).ConfigureAwait(false);
 
         if (!result.IsSuccess)
@@ -1251,7 +1467,7 @@ public sealed class GitWorktreeService
             return [];
         }
 
-        return GitWorktreeParser.ParseCommitNameStatus(result.StandardOutput);
+        return GitWorktreeParser.ParseCommitRawStatus(result.StandardOutput);
     }
 
     public async Task<IReadOnlyList<DiffLine>> GetCommitFileDiffAsync(
@@ -1260,51 +1476,79 @@ public sealed class GitWorktreeService
         ChangedFile file,
         CancellationToken cancellationToken = default)
     {
-        var args = new List<string>
+        List<string> BuildShowArgs(string? submoduleMode)
         {
-            "show",
-            "--no-color",
-            "--format=",
-            "-m",
-            "--first-parent",
-            "-M",
-            commitSha,
-            "--"
-        };
+            var args = new List<string>
+            {
+                "show",
+                "--no-color",
+                "--format=",
+                "-m",
+                "--first-parent",
+                "-M"
+            };
 
-        if (!string.IsNullOrEmpty(file.OriginalPath))
-        {
-            args.Add(file.OriginalPath);
+            if (!string.IsNullOrEmpty(submoduleMode))
+            {
+                args.Add($"--submodule={submoduleMode}");
+            }
+
+            args.Add(commitSha);
+            args.Add("--");
+
+            if (!string.IsNullOrEmpty(file.OriginalPath))
+            {
+                args.Add(file.OriginalPath);
+            }
+
+            args.Add(file.RelativePath);
+            return args;
         }
 
-        args.Add(file.RelativePath);
-
-        var result = await _git.RunAsync(worktreePath, args, cancellationToken).ConfigureAwait(false);
-        if (!result.IsSuccess)
+        IReadOnlyList<DiffLine> lines;
+        if (file.IsSubmoduleEntry)
         {
-            return [new DiffLine(DiffLineKind.Info, $"Error loading commit diff: {result.CombinedError}")];
+            var logTask = _git.RunAsync(worktreePath, BuildShowArgs("log"), cancellationToken);
+            var diffTask = _git.RunAsync(worktreePath, BuildShowArgs("diff"), cancellationToken);
+            await Task.WhenAll(logTask, diffTask).ConfigureAwait(false);
+
+            var combined = CombineSubmoduleLogAndDiff(
+                logTask.Result.IsSuccess ? logTask.Result.StandardOutput : string.Empty,
+                diffTask.Result.IsSuccess ? diffTask.Result.StandardOutput : string.Empty);
+
+            if (combined.Count > 0)
+            {
+                lines = combined;
+            }
+            else
+            {
+                var fallback = await _git.RunAsync(worktreePath, BuildShowArgs(null), cancellationToken)
+                    .ConfigureAwait(false);
+                if (!fallback.IsSuccess)
+                {
+                    return [new DiffLine(DiffLineKind.Info, $"Error loading commit diff: {fallback.CombinedError}")];
+                }
+
+                lines = GitWorktreeParser.ParseDiff(fallback.StandardOutput);
+            }
+        }
+        else
+        {
+            var result = await _git.RunAsync(worktreePath, BuildShowArgs(null), cancellationToken).ConfigureAwait(false);
+            if (!result.IsSuccess)
+            {
+                return [new DiffLine(DiffLineKind.Info, $"Error loading commit diff: {result.CombinedError}")];
+            }
+
+            lines = GitWorktreeParser.ParseDiff(result.StandardOutput);
         }
 
-        var lines = GitWorktreeParser.ParseDiff(result.StandardOutput);
         if (lines.Count == 0)
         {
             return [new DiffLine(DiffLineKind.Info, "No textual diff available (binary file or mode-only change).")];
         }
 
-        const int maxDiffLines = 4000;
-        if (lines.Count > maxDiffLines)
-        {
-            var truncated = new List<DiffLine>(maxDiffLines + 1);
-            for (var i = 0; i < maxDiffLines; i++)
-            {
-                truncated.Add(lines[i]);
-            }
-
-            truncated.Add(new DiffLine(DiffLineKind.Info, $"... diff truncated ({lines.Count - maxDiffLines} more lines)"));
-            return truncated;
-        }
-
-        return lines;
+        return TruncateDiffLines(lines, maxDiffLines: 4000);
     }
 
     public async Task<GitCommandResult> AddWorktreeAsync(
@@ -1516,7 +1760,7 @@ public sealed class GitWorktreeService
 
         var statusTask = _git.RunAsync(
             entry.Path,
-            ["status", "--porcelain=v2", "--branch", "--untracked-files=normal"],
+            ["status", "--porcelain=v2", "--branch", "--untracked-files=all"],
             cancellationToken);
 
         var logTask = _git.RunAsync(
@@ -1534,6 +1778,8 @@ public sealed class GitWorktreeService
         if (statusResult.IsSuccess)
         {
             parsedStatus = GitWorktreeParser.ParseStatusPorcelainV2(statusResult.StandardOutput);
+            parsedStatus = await ExpandDirtySubmodulesAsync(entry.Path, parsedStatus, cancellationToken)
+                .ConfigureAwait(false);
         }
         else
         {
@@ -1595,6 +1841,155 @@ public sealed class GitWorktreeService
             StatusError: statusError);
     }
 
+    private const int MaxSubmoduleRecursionDepth = 3;
+
+    private async Task<ParsedWorktreeStatus> ExpandDirtySubmodulesAsync(
+        string worktreePath,
+        ParsedWorktreeStatus status,
+        CancellationToken cancellationToken)
+    {
+        if (!status.ChangedFiles.Any(f => f.HasSubmoduleDirtyWorkTree))
+        {
+            return status;
+        }
+
+        var expandedFiles = await ExpandFilesRecursivelyAsync(
+            repoRootPath: worktreePath,
+            submodulePrefix: null,
+            files: status.ChangedFiles,
+            depth: 0,
+            cancellationToken).ConfigureAwait(false);
+
+        return status with { ChangedFiles = expandedFiles };
+    }
+
+    private async Task<IReadOnlyList<ChangedFile>> ExpandFilesRecursivelyAsync(
+        string repoRootPath,
+        string? submodulePrefix,
+        IReadOnlyList<ChangedFile> files,
+        int depth,
+        CancellationToken cancellationToken)
+    {
+        var results = new List<ChangedFile>(files.Count);
+
+        // Query dirty submodules at this level concurrently while preserving entry ordering.
+        var dirtySubmoduleTasks = new Dictionary<int, Task<IReadOnlyList<ChangedFile>>>();
+        if (depth < MaxSubmoduleRecursionDepth)
+        {
+            for (var i = 0; i < files.Count; i++)
+            {
+                var file = files[i];
+                if (!file.HasSubmoduleDirtyWorkTree)
+                {
+                    continue;
+                }
+
+                var normalizedRelPath = file.RelativePath.Replace('\\', '/').TrimEnd('/');
+                var submoduleDir = Path.Combine(
+                    repoRootPath,
+                    normalizedRelPath.Replace('/', Path.DirectorySeparatorChar));
+
+                if (!Directory.Exists(submoduleDir))
+                {
+                    continue;
+                }
+
+                var fullSubmoduleRelPath = string.IsNullOrEmpty(submodulePrefix)
+                    ? normalizedRelPath
+                    : $"{submodulePrefix}/{normalizedRelPath}";
+
+                dirtySubmoduleTasks[i] = LoadSubmoduleChangedFilesAsync(
+                    submoduleDir,
+                    fullSubmoduleRelPath,
+                    depth + 1,
+                    cancellationToken);
+            }
+
+            if (dirtySubmoduleTasks.Count > 0)
+            {
+                await Task.WhenAll(dirtySubmoduleTasks.Values).ConfigureAwait(false);
+            }
+        }
+
+        for (var i = 0; i < files.Count; i++)
+        {
+            var file = files[i];
+            if (dirtySubmoduleTasks.TryGetValue(i, out var task))
+            {
+                var innerFiles = task.Result;
+                if (innerFiles.Count > 0)
+                {
+                    var keepPointerEntry = file.IndexStatus != '.'
+                        || file.HasSubmoduleCommitChange
+                        || file.Kind == ChangedFileKind.Conflicted;
+
+                    if (keepPointerEntry)
+                    {
+                        results.Add(ApplySubmodulePrefix(file, submodulePrefix));
+                    }
+
+                    results.AddRange(innerFiles);
+                    continue;
+                }
+            }
+
+            results.Add(ApplySubmodulePrefix(file, submodulePrefix));
+        }
+
+        return results;
+    }
+
+    private async Task<IReadOnlyList<ChangedFile>> LoadSubmoduleChangedFilesAsync(
+        string submoduleDir,
+        string fullSubmoduleRelPath,
+        int depth,
+        CancellationToken cancellationToken)
+    {
+        var subStatusResult = await _git.RunAsync(
+            submoduleDir,
+            ["status", "--porcelain=v2", "--branch", "--untracked-files=all"],
+            cancellationToken).ConfigureAwait(false);
+
+        if (!subStatusResult.IsSuccess || string.IsNullOrWhiteSpace(subStatusResult.StandardOutput))
+        {
+            return [];
+        }
+
+        var parsed = GitWorktreeParser.ParseStatusPorcelainV2(subStatusResult.StandardOutput);
+        if (parsed.ChangedFiles.Count == 0)
+        {
+            return [];
+        }
+
+        return await ExpandFilesRecursivelyAsync(
+            repoRootPath: submoduleDir,
+            submodulePrefix: fullSubmoduleRelPath,
+            files: parsed.ChangedFiles,
+            depth: depth,
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    private static ChangedFile ApplySubmodulePrefix(ChangedFile file, string? submodulePrefix)
+    {
+        if (string.IsNullOrEmpty(submodulePrefix))
+        {
+            return file;
+        }
+
+        var normalizedPrefix = submodulePrefix.Replace('\\', '/').TrimEnd('/');
+        var relPath = $"{normalizedPrefix}/{file.RelativePath.Replace('\\', '/').TrimStart('/')}";
+        var origPath = string.IsNullOrEmpty(file.OriginalPath)
+            ? null
+            : $"{normalizedPrefix}/{file.OriginalPath.Replace('\\', '/').TrimStart('/')}";
+
+        return file with
+        {
+            RelativePath = relPath,
+            OriginalPath = origPath,
+            SubmodulePath = file.SubmodulePath ?? normalizedPrefix
+        };
+    }
+
     private static DateTimeOffset? ComputeLatestChangeTimestamp(
         string worktreePath,
         IReadOnlyList<ChangedFile> changedFiles,
@@ -1625,11 +2020,17 @@ public sealed class GitWorktreeService
     }
 
     private static async Task<IReadOnlyList<DiffLine>> ReadUntrackedPreviewAsync(
-        string worktreePath,
-        string relativePath,
+        string repoPath,
+        string repoRelativePath,
+        string displayRelativePath,
         CancellationToken cancellationToken)
     {
-        var fullPath = Path.Combine(worktreePath, relativePath);
+        var fullPath = Path.Combine(repoPath, repoRelativePath);
+        if (Directory.Exists(fullPath))
+        {
+            return [new DiffLine(DiffLineKind.Info, "Untracked directory (select a file inside to preview).")];
+        }
+
         if (!File.Exists(fullPath))
         {
             return [new DiffLine(DiffLineKind.Info, "File no longer exists on disk.")];
@@ -1653,7 +2054,7 @@ public sealed class GitWorktreeService
             var rawLines = content.Replace("\r\n", "\n").Split('\n');
             var result = new List<DiffLine>(Math.Min(rawLines.Length + 2, 405))
             {
-                new(DiffLineKind.FileHeader, $"+++ {relativePath} (untracked file)")
+                new(DiffLineKind.FileHeader, $"+++ {displayRelativePath} (untracked file)")
             };
 
             const int maxLines = 400;

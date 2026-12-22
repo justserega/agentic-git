@@ -69,7 +69,7 @@ public static partial class GitWorktreeParser
             pruneReason = null;
         }
 
-        foreach (var rawLine in output.Split(['\r', '\n'], StringSplitOptions.None))
+        foreach (var rawLine in output.Replace("\r\n", "\n").Split('\n'))
         {
             if (rawLine.Length == 0)
             {
@@ -172,8 +172,9 @@ public static partial class GitWorktreeParser
                 {
                     var x = parts[1][0];
                     var y = parts[1][1];
+                    var submoduleState = ParseSubmoduleState(parts[2], parts[3], parts[4], parts[5]);
                     var path = parts[8];
-                    files.Add(new ChangedFile(path, null, x, y, ClassifyEntry(x, y)));
+                    files.Add(new ChangedFile(path, null, x, y, ClassifyEntry(x, y), SubmoduleState: submoduleState));
                 }
             }
             else if (line.StartsWith("2 ", StringComparison.Ordinal))
@@ -184,10 +185,11 @@ public static partial class GitWorktreeParser
                 {
                     var x = parts[1][0];
                     var y = parts[1][1];
+                    var submoduleState = ParseSubmoduleState(parts[2], parts[3], parts[4], parts[5]);
                     var paths = parts[9].Split('\t', 2);
                     var path = paths[0];
                     var origPath = paths.Length > 1 ? paths[1] : null;
-                    files.Add(new ChangedFile(path, origPath, x, y, ChangedFileKind.Renamed));
+                    files.Add(new ChangedFile(path, origPath, x, y, ChangedFileKind.Renamed, SubmoduleState: submoduleState));
                 }
             }
             else if (line.StartsWith("u ", StringComparison.Ordinal))
@@ -198,7 +200,8 @@ public static partial class GitWorktreeParser
                 {
                     var x = parts[1][0];
                     var y = parts[1][1];
-                    files.Add(new ChangedFile(parts[10], null, x, y, ChangedFileKind.Conflicted));
+                    var submoduleState = ParseSubmoduleState(parts[2], parts[3], parts[4], parts[5], parts[6]);
+                    files.Add(new ChangedFile(parts[10], null, x, y, ChangedFileKind.Conflicted, SubmoduleState: submoduleState));
                 }
             }
             else if (line.StartsWith("? ", StringComparison.Ordinal))
@@ -527,6 +530,83 @@ public static partial class GitWorktreeParser
             : null;
     }
 
+    public static IReadOnlyList<ChangedFile> ParseCommitRawStatus(string output)
+    {
+        var files = new List<ChangedFile>();
+        if (string.IsNullOrWhiteSpace(output))
+        {
+            return files;
+        }
+
+        foreach (var line in output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (!line.StartsWith(':'))
+            {
+                continue;
+            }
+
+            var tabParts = line.Split('\t');
+            if (tabParts.Length < 2)
+            {
+                continue;
+            }
+
+            // Format: :<oldMode> <newMode> <oldSha> <newSha> <status>
+            var metaParts = tabParts[0][1..].Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (metaParts.Length < 5)
+            {
+                continue;
+            }
+
+            var oldMode = metaParts[0];
+            var newMode = metaParts[1];
+            var statusToken = metaParts[4].Trim();
+            if (string.IsNullOrEmpty(statusToken))
+            {
+                continue;
+            }
+
+            var isSubmodule = string.Equals(oldMode, "160000", StringComparison.Ordinal)
+                || string.Equals(newMode, "160000", StringComparison.Ordinal);
+            var submoduleState = isSubmodule ? "SC.." : null;
+
+            var statusChar = statusToken[0];
+            if ((statusChar == 'R' || statusChar == 'C') && tabParts.Length >= 3)
+            {
+                var origPath = tabParts[1];
+                var newPath = tabParts[2];
+                files.Add(new ChangedFile(
+                    RelativePath: newPath,
+                    OriginalPath: origPath,
+                    IndexStatus: statusChar,
+                    WorkTreeStatus: '.',
+                    Kind: statusChar == 'R' ? ChangedFileKind.Renamed : ChangedFileKind.Added,
+                    SubmoduleState: submoduleState));
+            }
+            else
+            {
+                var path = tabParts[1];
+                var kind = statusChar switch
+                {
+                    'A' => ChangedFileKind.Added,
+                    'D' => ChangedFileKind.Deleted,
+                    'R' => ChangedFileKind.Renamed,
+                    _ => ChangedFileKind.Modified
+                };
+
+                files.Add(new ChangedFile(
+                    RelativePath: path,
+                    OriginalPath: null,
+                    IndexStatus: statusChar,
+                    WorkTreeStatus: '.',
+                    Kind: kind,
+                    SubmoduleState: submoduleState));
+            }
+        }
+
+        return files;
+    }
+
     public static IReadOnlyList<ChangedFile> ParseCommitNameStatus(string output)
     {
         var files = new List<ChangedFile>();
@@ -798,6 +878,24 @@ public static partial class GitWorktreeParser
         }
 
         return ChangedFileKind.Modified;
+    }
+
+    private static string? ParseSubmoduleState(string subField, params string[] modes)
+    {
+        if (!string.IsNullOrEmpty(subField) && subField.StartsWith('S'))
+        {
+            return subField;
+        }
+
+        foreach (var mode in modes)
+        {
+            if (string.Equals(mode, "160000", StringComparison.Ordinal))
+            {
+                return "S...";
+            }
+        }
+
+        return null;
     }
 
     private static string NormalizePath(string path)

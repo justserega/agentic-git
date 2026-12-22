@@ -20,13 +20,75 @@ public sealed class ChangedFileViewModel
     private static readonly IBrush ConflictFg = new ImmutableSolidColorBrush(Color.Parse("#E11D48"));
 
     public ChangedFile Model { get; }
+    public UncommittedDiffScope DiffScope { get; }
 
     public string RelativePath => Model.RelativePath;
     public string DisplayPath => Model.DisplayPath;
-    public string StatusCode => Model.StatusCode;
-    public ChangedFileKind Kind => Model.Kind;
+    public ChangedFileKind Kind => EffectiveKind;
+    public bool IsSubmoduleEntry => Model.IsSubmoduleEntry;
+    public bool IsInsideSubmodule => Model.IsInsideSubmodule;
+    public bool IsSubmoduleRelated => Model.IsSubmoduleEntry || Model.IsInsideSubmodule;
 
-    public IBrush BadgeBackground => Kind switch
+    public string SelectionKey => DiffScope switch
+    {
+        UncommittedDiffScope.Staged => $"staged:{RelativePath}",
+        UncommittedDiffScope.Unstaged => $"unstaged:{RelativePath}",
+        _ => RelativePath
+    };
+
+    public bool HasDiffScopeBadge => DiffScope != UncommittedDiffScope.Combined;
+    public bool IsStagedScope => DiffScope == UncommittedDiffScope.Staged;
+    public bool IsUnstagedScope => DiffScope == UncommittedDiffScope.Unstaged;
+
+    public string DiffScopeLabel => DiffScope switch
+    {
+        UncommittedDiffScope.Staged => "STAGED",
+        UncommittedDiffScope.Unstaged => "UNSTAGED",
+        _ => string.Empty
+    };
+
+    public IBrush DiffScopeBackground => DiffScope == UncommittedDiffScope.Staged ? StagedBg : ModifiedBg;
+    public IBrush DiffScopeForeground => DiffScope == UncommittedDiffScope.Staged ? StagedFg : ModifiedFg;
+
+    public string SubmoduleToolTip => IsSubmoduleEntry
+        ? $"Git submodule: {Model.RelativePath}"
+        : IsInsideSubmodule
+            ? $"Inside git submodule: {Model.SubmodulePath}"
+            : string.Empty;
+
+    private ChangedFileKind EffectiveKind => DiffScope switch
+    {
+        UncommittedDiffScope.Staged => Model.IndexStatus switch
+        {
+            'A' => ChangedFileKind.Added,
+            'D' => ChangedFileKind.Deleted,
+            'R' => ChangedFileKind.Renamed,
+            _ => ChangedFileKind.Modified
+        },
+        UncommittedDiffScope.Unstaged => Model.Kind == ChangedFileKind.Untracked
+            ? ChangedFileKind.Untracked
+            : Model.WorkTreeStatus switch
+            {
+                'D' => ChangedFileKind.Deleted,
+                'A' => ChangedFileKind.Added,
+                _ => ChangedFileKind.Modified
+            },
+        _ => Model.Kind
+    };
+
+    public string StatusCode => DiffScope == UncommittedDiffScope.Combined
+        ? Model.StatusCode
+        : EffectiveKind switch
+        {
+            ChangedFileKind.Untracked => "??",
+            ChangedFileKind.Conflicted => "UU",
+            ChangedFileKind.Renamed => "R",
+            ChangedFileKind.Added => "A",
+            ChangedFileKind.Deleted => "D",
+            _ => "M"
+        };
+
+    public IBrush BadgeBackground => EffectiveKind switch
     {
         ChangedFileKind.Added => AddedBg,
         ChangedFileKind.Deleted => DeletedBg,
@@ -37,7 +99,7 @@ public sealed class ChangedFileViewModel
         _ => ModifiedBg
     };
 
-    public IBrush BadgeForeground => Kind switch
+    public IBrush BadgeForeground => EffectiveKind switch
     {
         ChangedFileKind.Added => AddedFg,
         ChangedFileKind.Deleted => DeletedFg,
@@ -48,8 +110,9 @@ public sealed class ChangedFileViewModel
         _ => ModifiedFg
     };
 
-    public ChangedFileViewModel(ChangedFile model)
+    public ChangedFileViewModel(ChangedFile model, UncommittedDiffScope diffScope = UncommittedDiffScope.Combined)
     {
         Model = model;
+        DiffScope = diffScope;
     }
 }

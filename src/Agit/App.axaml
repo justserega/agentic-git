@@ -72,6 +72,8 @@
           <SolidColorBrush x:Key="RemotePillBgBrush" Color="#CCFBF1" />
           <SolidColorBrush x:Key="RemotePillFgBrush" Color="#0F766E" />
           <SolidColorBrush x:Key="RemoteCommitTintBrush" Color="#260D9488" />
+          <SolidColorBrush x:Key="SubmodulePillBgBrush" Color="#E0E7FF" />
+          <SolidColorBrush x:Key="SubmodulePillFgBrush" Color="#4338CA" />
           <SolidColorBrush x:Key="HeadPillBgBrush" Color="#2563EB" />
           <SolidColorBrush x:Key="HeadPillFgBrush" Color="#FFFFFF" />
         </ResourceDictionary>
@@ -127,6 +129,8 @@
           <SolidColorBrush x:Key="RemotePillBgBrush" Color="#134E4A" />
           <SolidColorBrush x:Key="RemotePillFgBrush" Color="#2DD4BF" />
           <SolidColorBrush x:Key="RemoteCommitTintBrush" Color="#282DD4BF" />
+          <SolidColorBrush x:Key="SubmodulePillBgBrush" Color="#252A4A" />
+          <SolidColorBrush x:Key="SubmodulePillFgBrush" Color="#818CF8" />
           <SolidColorBrush x:Key="HeadPillBgBrush" Color="#2563EB" />
           <SolidColorBrush x:Key="HeadPillFgBrush" Color="#FFFFFF" />
         </ResourceDictionary>

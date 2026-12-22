@@ -574,4 +574,349 @@ public sealed class GitWorktreeParserTests
             }
         }
     }
+
+    [Fact]
+    public void ParseStatusPorcelainV2_ParsesSubmoduleStateFlags()
+    {
+        const string sample = """
+            # branch.oid cf7e1448cddf271cc885ae7a12c405f8fa4dc727
+            # branch.head js/PLAT-5239
+            # branch.upstream origin/develop
+            # branch.ab +0 -0
+            1 .M S.M. 160000 160000 160000 d7ebc9a d7ebc9a external/Utils
+            1 .M SC.. 160000 160000 160000 1111111 1111111 external/Indicators
+            1 MM SCMU 160000 160000 160000 2222222 3333333 external/WatchDog
+            1 .M N... 100644 100644 100644 4444444 4444444 src/App.cs
+            """;
+
+        var status = GitWorktreeParser.ParseStatusPorcelainV2(sample);
+
+        Assert.Equal(4, status.ChangedFiles.Count);
+
+        var utils = status.ChangedFiles[0];
+        Assert.True(utils.IsSubmoduleEntry);
+        Assert.False(utils.HasSubmoduleCommitChange);
+        Assert.True(utils.HasSubmoduleTrackedChanges);
+        Assert.False(utils.HasSubmoduleUntrackedChanges);
+        Assert.True(utils.HasSubmoduleDirtyWorkTree);
+
+        var indicators = status.ChangedFiles[1];
+        Assert.True(indicators.IsSubmoduleEntry);
+        Assert.True(indicators.HasSubmoduleCommitChange);
+        Assert.False(indicators.HasSubmoduleDirtyWorkTree);
+
+        var watchdog = status.ChangedFiles[2];
+        Assert.True(watchdog.IsSubmoduleEntry);
+        Assert.True(watchdog.HasSubmoduleCommitChange);
+        Assert.True(watchdog.HasSubmoduleTrackedChanges);
+        Assert.True(watchdog.HasSubmoduleUntrackedChanges);
+        Assert.True(watchdog.HasSubmoduleDirtyWorkTree);
+
+        var app = status.ChangedFiles[3];
+        Assert.False(app.IsSubmoduleEntry);
+        Assert.False(app.HasSubmoduleDirtyWorkTree);
+    }
+
+    [Fact]
+    public void ParseCommitRawStatus_DetectsSubmodulesAndRegularFiles()
+    {
+        const string sample = """
+            :100644 100644 1111111 2222222 M	src/Program.cs
+            :000000 100644 0000000 3333333 A	src/New.cs
+            :100644 100644 4444444 5555555 R100	src/Old.cs	src/Renamed.cs
+            :160000 160000 aaaaaaa bbbbbbb M	external/Utils
+            """;
+
+        var files = GitWorktreeParser.ParseCommitRawStatus(sample);
+
+        Assert.Equal(4, files.Count);
+
+        Assert.Equal("src/Program.cs", files[0].RelativePath);
+        Assert.False(files[0].IsSubmoduleEntry);
+
+        Assert.Equal(ChangedFileKind.Added, files[1].Kind);
+        Assert.False(files[1].IsSubmoduleEntry);
+
+        Assert.Equal(ChangedFileKind.Renamed, files[2].Kind);
+        Assert.Equal("src/Old.cs", files[2].OriginalPath);
+        Assert.Equal("src/Renamed.cs", files[2].RelativePath);
+
+        Assert.Equal("external/Utils", files[3].RelativePath);
+        Assert.True(files[3].IsSubmoduleEntry);
+        Assert.True(files[3].HasSubmoduleCommitChange);
+    }
+
+    [Fact]
+    public void ChangedFileTree_MarksSubmoduleFoldersAndGroupsPointerWithDirtyFiles()
+    {
+        var files = new[]
+        {
+            new ChangedFileViewModel(new ChangedFile("external/Utils", null, '.', 'M', ChangedFileKind.Modified, SubmoduleState: "SCM.")),
+            new ChangedFileViewModel(new ChangedFile("external/Utils/Common/AutomaticUpdater/AutoUpdater.cs", null, '.', 'M', ChangedFileKind.Modified, SubmodulePath: "external/Utils")),
+            new ChangedFileViewModel(new ChangedFile("external/Utils/Common/AutomaticUpdater/UpdateHelper.cs", null, '.', 'M', ChangedFileKind.Modified, SubmodulePath: "external/Utils")),
+            new ChangedFileViewModel(new ChangedFile("README.md", null, '.', 'M', ChangedFileKind.Modified))
+        };
+
+        var tree = ChangedFileTreeNodeViewModel.BuildTree(files);
+
+        Assert.Equal(2, tree.Count);
+
+        var subNode = tree[0];
+        Assert.True(subNode.IsDirectory);
+        Assert.True(subNode.IsSubmoduleDirectory);
+        Assert.Equal("external/Utils", subNode.Name);
+        Assert.Equal(3, subNode.FileCount);
+
+        // First child is the submodule commit pointer entry, second is compacted inner folder.
+        Assert.Equal(2, subNode.Children.Count);
+        Assert.True(subNode.Children[0].IsFile);
+        Assert.Equal("(submodule commit)", subNode.Children[0].Name);
+        Assert.Equal("external/Utils", subNode.Children[0].File!.RelativePath);
+
+        var innerFolder = subNode.Children[1];
+        Assert.True(innerFolder.IsRegularDirectory);
+        Assert.Equal("Common/AutomaticUpdater", innerFolder.Name);
+        Assert.Equal(2, innerFolder.FileCount);
+
+        // FindFileNode locates both the submodule pointer and inner files.
+        Assert.NotNull(ChangedFileTreeNodeViewModel.FindFileNode(tree, "external/Utils"));
+        Assert.NotNull(ChangedFileTreeNodeViewModel.FindFileNode(tree, "external/Utils/Common/AutomaticUpdater/AutoUpdater.cs"));
+    }
+
+    [Fact]
+    public async Task GitWorktreeService_ExpandsDirtySubmoduleFilesAndLoadsPerFileAndCommitDiffs()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"agit-submodule-{Guid.NewGuid():N}");
+        var subOrigin = Path.Combine(tempRoot, "utils-origin");
+        var mainRepo = Path.Combine(tempRoot, "main-repo");
+        Directory.CreateDirectory(subOrigin);
+        Directory.CreateDirectory(mainRepo);
+
+        var cli = new GitCliRunner();
+        var service = new GitWorktreeService(cli);
+
+        try
+        {
+            // Initialize submodule origin repo.
+            Assert.True((await cli.RunAsync(subOrigin, ["init", "-b", "main"], isReadOnly: false)).IsSuccess);
+            Assert.True((await cli.RunAsync(subOrigin, ["config", "user.email", "test@agit.local"], isReadOnly: false)).IsSuccess);
+            Assert.True((await cli.RunAsync(subOrigin, ["config", "user.name", "Agit Test"], isReadOnly: false)).IsSuccess);
+
+            Directory.CreateDirectory(Path.Combine(subOrigin, "Common"));
+            await File.WriteAllTextAsync(Path.Combine(subOrigin, "Common", "Updater.cs"), "class Updater { int v = 1; }\n");
+            Assert.True((await cli.RunAsync(subOrigin, ["add", "."], isReadOnly: false)).IsSuccess);
+            Assert.True((await cli.RunAsync(subOrigin, ["commit", "-m", "Initial utils"], isReadOnly: false)).IsSuccess);
+
+            // Initialize parent repo and add submodule.
+            Assert.True((await cli.RunAsync(mainRepo, ["init", "-b", "main"], isReadOnly: false)).IsSuccess);
+            Assert.True((await cli.RunAsync(mainRepo, ["config", "user.email", "test@agit.local"], isReadOnly: false)).IsSuccess);
+            Assert.True((await cli.RunAsync(mainRepo, ["config", "user.name", "Agit Test"], isReadOnly: false)).IsSuccess);
+
+            await File.WriteAllTextAsync(Path.Combine(mainRepo, "README.md"), "# Parent\n");
+            Assert.True((await cli.RunAsync(mainRepo, ["add", "."], isReadOnly: false)).IsSuccess);
+            Assert.True((await cli.RunAsync(mainRepo, ["commit", "-m", "Initial parent"], isReadOnly: false)).IsSuccess);
+
+            var subAddRes = await cli.RunAsync(
+                mainRepo,
+                ["-c", "protocol.file.allow=always", "submodule", "add", subOrigin, "external/Utils"],
+                isReadOnly: false);
+            Assert.True(subAddRes.IsSuccess, subAddRes.CombinedError);
+            Assert.True((await cli.RunAsync(mainRepo, ["commit", "-m", "Add Utils submodule"], isReadOnly: false)).IsSuccess);
+
+            var subWorkDir = Path.Combine(mainRepo, "external", "Utils");
+
+            // 1. Dirty tracked + untracked changes inside submodule (commit pointer unchanged).
+            await File.WriteAllTextAsync(
+                Path.Combine(subWorkDir, "Common", "Updater.cs"),
+                "class Updater { int v = 2; /* timeout */ }\n");
+            Directory.CreateDirectory(Path.Combine(subWorkDir, "Notes"));
+            await File.WriteAllTextAsync(Path.Combine(subWorkDir, "Notes", "todo.txt"), "add timeout tests\n");
+
+            var worktrees = await service.GetWorktreesAsync(mainRepo);
+            var mainWt = Assert.Single(worktrees);
+
+            Assert.DoesNotContain(mainWt.ChangedFiles, f => f.RelativePath == "external/Utils");
+
+            var updaterChange = Assert.Single(mainWt.ChangedFiles, f => f.RelativePath == "external/Utils/Common/Updater.cs");
+            Assert.True(updaterChange.IsInsideSubmodule);
+            Assert.Equal("external/Utils", updaterChange.SubmodulePath);
+            Assert.Equal(ChangedFileKind.Modified, updaterChange.Kind);
+
+            var untrackedChange = Assert.Single(mainWt.ChangedFiles, f => f.RelativePath == "external/Utils/Notes/todo.txt");
+            Assert.True(untrackedChange.IsInsideSubmodule);
+            Assert.Equal("external/Utils", untrackedChange.SubmodulePath);
+            Assert.Equal(ChangedFileKind.Untracked, untrackedChange.Kind);
+
+            var updaterDiff = await service.GetFileDiffAsync(mainWt.Path, updaterChange);
+            Assert.Contains(updaterDiff, l => l.Kind == DiffLineKind.Added && l.Text.Contains("timeout"));
+
+            var untrackedDiff = await service.GetFileDiffAsync(mainWt.Path, untrackedChange);
+            Assert.Contains(untrackedDiff, l => l.Kind == DiffLineKind.Added && l.Text.Contains("add timeout tests"));
+
+            // 2. Commit inside submodule AND keep another dirty change -> both pointer and inner file appear.
+            Assert.True((await cli.RunAsync(subWorkDir, ["config", "user.email", "test@agit.local"], isReadOnly: false)).IsSuccess);
+            Assert.True((await cli.RunAsync(subWorkDir, ["config", "user.name", "Agit Test"], isReadOnly: false)).IsSuccess);
+            Assert.True((await cli.RunAsync(subWorkDir, ["add", "Common/Updater.cs"], isReadOnly: false)).IsSuccess);
+            Assert.True((await cli.RunAsync(subWorkDir, ["commit", "-m", "Add updater timeout"], isReadOnly: false)).IsSuccess);
+
+            var worktreesBoth = await service.GetWorktreesAsync(mainRepo);
+            var mainWtBoth = Assert.Single(worktreesBoth);
+
+            var pointerEntry = Assert.Single(mainWtBoth.ChangedFiles, f => f.RelativePath == "external/Utils");
+            Assert.True(pointerEntry.IsSubmoduleEntry);
+            Assert.True(pointerEntry.HasSubmoduleCommitChange);
+            Assert.Contains(mainWtBoth.ChangedFiles, f => f.RelativePath == "external/Utils/Notes/todo.txt");
+
+            var pointerDiff = await service.GetFileDiffAsync(mainWtBoth.Path, pointerEntry);
+            Assert.Contains(pointerDiff, l => l.Text.Contains("Add updater timeout"));
+            Assert.Contains(pointerDiff, l => l.Kind == DiffLineKind.Added && l.Text.Contains("timeout"));
+
+            // 3. Commit submodule pointer bump in parent repo and inspect commit files + diff.
+            File.Delete(Path.Combine(subWorkDir, "Notes", "todo.txt"));
+            Assert.True((await cli.RunAsync(mainRepo, ["add", "external/Utils"], isReadOnly: false)).IsSuccess);
+            Assert.True((await cli.RunAsync(mainRepo, ["commit", "-m", "Bump Utils submodule"], isReadOnly: false)).IsSuccess);
+
+            var commits = await service.GetCommitsAsync(mainRepo, limit: 5);
+            var bumpCommit = commits[0];
+            Assert.Equal("Bump Utils submodule", bumpCommit.Subject);
+
+            var commitFiles = await service.GetCommitFilesAsync(mainRepo, bumpCommit.FullSha);
+            var commitSubEntry = Assert.Single(commitFiles, f => f.RelativePath == "external/Utils");
+            Assert.True(commitSubEntry.IsSubmoduleEntry);
+
+            var commitSubDiff = await service.GetCommitFileDiffAsync(mainRepo, bumpCommit.FullSha, commitSubEntry);
+            Assert.Contains(commitSubDiff, l => l.Text.Contains("Add updater timeout"));
+            Assert.Contains(commitSubDiff, l => l.Kind == DiffLineKind.Added && l.Text.Contains("timeout"));
+        }
+        finally
+        {
+            try
+            {
+                if (Directory.Exists(tempRoot))
+                {
+                    Directory.Delete(tempRoot, recursive: true);
+                }
+            }
+            catch
+            {
+                // Best-effort cleanup of temp folder on Windows.
+            }
+        }
+    }
+
+    [Fact]
+    public void ChangedFileTree_BuildUncommittedTree_SplitsConflictsStagedAndUnstaged()
+    {
+        var files = new[]
+        {
+            new ChangedFileViewModel(new ChangedFile("src/Conflict.cs", null, 'U', 'U', ChangedFileKind.Conflicted)),
+            new ChangedFileViewModel(new ChangedFile("src/Added.cs", null, 'A', '.', ChangedFileKind.Added)),
+            new ChangedFileViewModel(new ChangedFile("src/Both.cs", null, 'M', 'M', ChangedFileKind.StagedAndModified)),
+            new ChangedFileViewModel(new ChangedFile("src/Modified.cs", null, '.', 'M', ChangedFileKind.Modified)),
+            new ChangedFileViewModel(new ChangedFile("Tests/AutoUpdates/NewTest.cs", null, '?', '?', ChangedFileKind.Untracked))
+        };
+
+        var tree = ChangedFileTreeNodeViewModel.BuildUncommittedTree(files);
+
+        Assert.Equal(3, tree.Count);
+
+        var conflictsGroup = tree[0];
+        Assert.True(conflictsGroup.IsConflictsGroup);
+        Assert.Equal("CONFLICTS", conflictsGroup.Name);
+        Assert.Equal(1, conflictsGroup.FileCount);
+
+        var stagedGroup = tree[1];
+        Assert.True(stagedGroup.IsStagedGroup);
+        Assert.Equal("STAGED", stagedGroup.Name);
+        Assert.Equal(2, stagedGroup.FileCount);
+
+        var unstagedGroup = tree[2];
+        Assert.True(unstagedGroup.IsUnstagedGroup);
+        Assert.Equal("UNSTAGED", unstagedGroup.Name);
+        Assert.Equal(3, unstagedGroup.FileCount);
+
+        // MM file appears in both Staged and Unstaged with distinct selection keys & scopes.
+        var stagedBoth = ChangedFileTreeNodeViewModel.FindFileNode(tree, "staged:src/Both.cs");
+        var unstagedBoth = ChangedFileTreeNodeViewModel.FindFileNode(tree, "unstaged:src/Both.cs");
+        Assert.NotNull(stagedBoth);
+        Assert.NotNull(unstagedBoth);
+        Assert.Equal(UncommittedDiffScope.Staged, stagedBoth.File!.DiffScope);
+        Assert.Equal(UncommittedDiffScope.Unstaged, unstagedBoth.File!.DiffScope);
+        Assert.Equal("M", stagedBoth.File.StatusCode);
+        Assert.Equal("M", unstagedBoth.File.StatusCode);
+
+        // Collapsing "src" inside Staged does not collapse "src" inside Unstaged.
+        stagedGroup.Children[0].IsExpanded = false;
+        var collapsed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        ChangedFileTreeNodeViewModel.CollectCollapsedFolders(tree, collapsed);
+
+        var rebuilt = ChangedFileTreeNodeViewModel.BuildUncommittedTree(files, collapsed);
+        Assert.False(rebuilt[1].Children[0].IsExpanded);
+        Assert.True(rebuilt[2].Children[0].IsExpanded);
+    }
+
+    [Fact]
+    public async Task GitWorktreeService_ListsUntrackedFilesInsideNewDirectoriesAndSeparatesStagedUnstagedDiffs()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"agit-untracked-staged-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempRoot);
+
+        var cli = new GitCliRunner();
+        var service = new GitWorktreeService(cli);
+
+        try
+        {
+            Assert.True((await cli.RunAsync(tempRoot, ["init", "-b", "main"], isReadOnly: false)).IsSuccess);
+            Assert.True((await cli.RunAsync(tempRoot, ["config", "user.email", "test@agit.local"], isReadOnly: false)).IsSuccess);
+            Assert.True((await cli.RunAsync(tempRoot, ["config", "user.name", "Agit Test"], isReadOnly: false)).IsSuccess);
+
+            await File.WriteAllTextAsync(Path.Combine(tempRoot, "app.cs"), "line1\nline2\n");
+            Assert.True((await cli.RunAsync(tempRoot, ["add", "."], isReadOnly: false)).IsSuccess);
+            Assert.True((await cli.RunAsync(tempRoot, ["commit", "-m", "init"], isReadOnly: false)).IsSuccess);
+
+            // Stage one change, then add another unstaged change to the same file (MM).
+            await File.WriteAllTextAsync(Path.Combine(tempRoot, "app.cs"), "line1\nalpha-staged\nline2\n");
+            Assert.True((await cli.RunAsync(tempRoot, ["add", "app.cs"], isReadOnly: false)).IsSuccess);
+            await File.WriteAllTextAsync(Path.Combine(tempRoot, "app.cs"), "line1\nalpha-staged\nline2\nbeta-unstaged\n");
+
+            // Create a new nested untracked directory containing a file.
+            var nestedDir = Path.Combine(tempRoot, "Tests", "AutoUpdates");
+            Directory.CreateDirectory(nestedDir);
+            await File.WriteAllTextAsync(Path.Combine(nestedDir, "TimeoutTests.cs"), "public class TimeoutTests {}\n");
+
+            var worktrees = await service.GetWorktreesAsync(tempRoot);
+            var wt = Assert.Single(worktrees);
+
+            var untrackedFile = Assert.Single(wt.ChangedFiles, f => f.RelativePath == "Tests/AutoUpdates/TimeoutTests.cs");
+            Assert.Equal(ChangedFileKind.Untracked, untrackedFile.Kind);
+
+            var untrackedPreview = await service.GetFileDiffAsync(wt.Path, untrackedFile, scope: UncommittedDiffScope.Unstaged);
+            Assert.Contains(untrackedPreview, l => l.Kind == DiffLineKind.Added && l.Text.Contains("TimeoutTests"));
+
+            var mmFile = Assert.Single(wt.ChangedFiles, f => f.RelativePath == "app.cs");
+            Assert.Equal(ChangedFileKind.StagedAndModified, mmFile.Kind);
+
+            var stagedDiff = await service.GetFileDiffAsync(wt.Path, mmFile, scope: UncommittedDiffScope.Staged);
+            Assert.Contains(stagedDiff, l => l.Kind == DiffLineKind.Added && l.Text.Contains("alpha-staged"));
+            Assert.DoesNotContain(stagedDiff, l => l.Text.Contains("beta-unstaged"));
+
+            var unstagedDiff = await service.GetFileDiffAsync(wt.Path, mmFile, scope: UncommittedDiffScope.Unstaged);
+            Assert.Contains(unstagedDiff, l => l.Kind == DiffLineKind.Added && l.Text.Contains("beta-unstaged"));
+            Assert.DoesNotContain(unstagedDiff, l => l.Kind == DiffLineKind.Added && l.Text.Contains("alpha-staged"));
+        }
+        finally
+        {
+            try
+            {
+                if (Directory.Exists(tempRoot))
+                {
+                    Directory.Delete(tempRoot, recursive: true);
+                }
+            }
+            catch
+            {
+                // Best-effort cleanup of temp folder on Windows.
+            }
+        }
+    }
 }

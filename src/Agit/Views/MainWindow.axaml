@@ -1563,16 +1563,91 @@
                                 Margin="0,2,6,2"
                                 ToolTip.Tip="{Binding ToolTipText}">
 
+                            <!-- Group Section Node (CONFLICTS / STAGED / UNSTAGED) -->
+                            <Grid IsVisible="{Binding IsGroup}"
+                                  ColumnDefinitions="Auto,*,Auto"
+                                  ColumnSpacing="6"
+                                  Margin="0,2">
+                              <Ellipse Grid.Column="0"
+                                       IsVisible="{Binding IsConflictsGroup}"
+                                       Width="7"
+                                       Height="7"
+                                       Fill="{DynamicResource ErrorBannerFgBrush}"
+                                       VerticalAlignment="Center" />
+                              <Ellipse Grid.Column="0"
+                                       IsVisible="{Binding IsStagedGroup}"
+                                       Width="7"
+                                       Height="7"
+                                       Fill="{DynamicResource AccentPillFgBrush}"
+                                       VerticalAlignment="Center" />
+                              <Ellipse Grid.Column="0"
+                                       IsVisible="{Binding IsUnstagedGroup}"
+                                       Width="7"
+                                       Height="7"
+                                       Fill="{DynamicResource DirtyPillFgBrush}"
+                                       VerticalAlignment="Center" />
+
+                              <TextBlock Grid.Column="1"
+                                         Text="{Binding DisplayLabel}"
+                                         FontSize="10.5"
+                                         FontWeight="Bold"
+                                         LetterSpacing="0.8"
+                                         VerticalAlignment="Center"
+                                         Foreground="{DynamicResource SecondaryTextBrush}" />
+
+                              <Border Grid.Column="2"
+                                      Classes="pill"
+                                      IsVisible="{Binding IsConflictsGroup}"
+                                      Background="{DynamicResource ErrorBannerBgBrush}"
+                                      Padding="5,1"
+                                      VerticalAlignment="Center">
+                                <TextBlock Classes="pill-text"
+                                           FontSize="10"
+                                           Text="{Binding FileCount}"
+                                           Foreground="{DynamicResource ErrorBannerFgBrush}" />
+                              </Border>
+                              <Border Grid.Column="2"
+                                      Classes="pill"
+                                      IsVisible="{Binding IsStagedGroup}"
+                                      Background="{DynamicResource AccentPillBgBrush}"
+                                      Padding="5,1"
+                                      VerticalAlignment="Center">
+                                <TextBlock Classes="pill-text"
+                                           FontSize="10"
+                                           Text="{Binding FileCount}"
+                                           Foreground="{DynamicResource AccentPillFgBrush}" />
+                              </Border>
+                              <Border Grid.Column="2"
+                                      Classes="pill"
+                                      IsVisible="{Binding IsUnstagedGroup}"
+                                      Background="{DynamicResource DirtyPillBgBrush}"
+                                      Padding="5,1"
+                                      VerticalAlignment="Center">
+                                <TextBlock Classes="pill-text"
+                                           FontSize="10"
+                                           Text="{Binding FileCount}"
+                                           Foreground="{DynamicResource DirtyPillFgBrush}" />
+                              </Border>
+                            </Grid>
+
                             <!-- Directory Node -->
                             <Grid IsVisible="{Binding IsDirectory}"
-                                  ColumnDefinitions="Auto,*,Auto"
+                                  ColumnDefinitions="Auto,*,Auto,Auto"
                                   ColumnSpacing="6">
                               <PathIcon Grid.Column="0"
+                                        IsVisible="{Binding IsRegularDirectory}"
                                         Width="13"
                                         Height="13"
                                         VerticalAlignment="Center"
                                         Foreground="{DynamicResource MutedTextBrush}"
                                         Data="M2,4 C2,2.9 2.9,2 4,2 L9,2 L11,4 L20,4 C21.1,4 22,4.9 22,6 L22,18 C22,19.1 21.1,20 20,20 L4,20 C2.9,20 2,19.1 2,18 Z" />
+                              <PathIcon Grid.Column="0"
+                                        IsVisible="{Binding IsSubmoduleDirectory}"
+                                        Width="13"
+                                        Height="13"
+                                        VerticalAlignment="Center"
+                                        Foreground="{DynamicResource SubmodulePillFgBrush}"
+                                        Data="M12,2 L21,7 L21,17 L12,22 L3,17 L3,7 Z M12,4.3 L5.5,7.9 L12,11.5 L18.5,7.9 Z M5,9.8 L5,15.8 L11,19.1 L11,13.1 Z M19,9.8 L13,13.1 L13,19.1 L19,15.8 Z" />
                               <TextBlock Grid.Column="1"
                                          Text="{Binding DisplayLabel}"
                                          FontSize="12"
@@ -1580,7 +1655,18 @@
                                          TextTrimming="CharacterEllipsis"
                                          VerticalAlignment="Center"
                                          Foreground="{DynamicResource SecondaryTextBrush}" />
-                              <TextBlock Grid.Column="2"
+                              <Border Grid.Column="2"
+                                      Classes="pill"
+                                      IsVisible="{Binding IsSubmoduleDirectory}"
+                                      Background="{DynamicResource SubmodulePillBgBrush}"
+                                      Padding="5,1"
+                                      VerticalAlignment="Center">
+                                <TextBlock Classes="pill-text"
+                                           FontSize="9.5"
+                                           Text="SUB"
+                                           Foreground="{DynamicResource SubmodulePillFgBrush}" />
+                              </Border>
+                              <TextBlock Grid.Column="3"
                                          Text="{Binding FileCount}"
                                          FontSize="10.5"
                                          VerticalAlignment="Center"
@@ -1589,7 +1675,7 @@
 
                             <!-- File Node -->
                             <Grid IsVisible="{Binding IsFile}"
-                                  ColumnDefinitions="28,*"
+                                  ColumnDefinitions="28,*,Auto"
                                   ColumnSpacing="7">
                               <Border Grid.Column="0"
                                       Classes="pill"
@@ -1608,6 +1694,17 @@
                                          TextTrimming="CharacterEllipsis"
                                          VerticalAlignment="Center"
                                          Foreground="{DynamicResource PrimaryTextBrush}" />
+                              <Border Grid.Column="2"
+                                      Classes="pill"
+                                      IsVisible="{Binding File.IsSubmoduleEntry}"
+                                      Background="{DynamicResource SubmodulePillBgBrush}"
+                                      Padding="5,1"
+                                      VerticalAlignment="Center">
+                                <TextBlock Classes="pill-text"
+                                           FontSize="9.5"
+                                           Text="SUB"
+                                           Foreground="{DynamicResource SubmodulePillFgBrush}" />
+                              </Border>
                             </Grid>
                           </Grid>
                         </TreeDataTemplate>
@@ -1631,13 +1728,38 @@
                           BorderBrush="{DynamicResource SubtleBorderBrush}"
                           BorderThickness="0,0,0,1"
                           Padding="12,7">
-                    <Grid ColumnDefinitions="*,Auto">
-                      <TextBlock FontSize="12"
+                    <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="6">
+                      <Border Grid.Column="0"
+                              Classes="pill"
+                              IsVisible="{Binding SelectedChangedFile.HasDiffScopeBadge, FallbackValue=False}"
+                              Background="{Binding SelectedChangedFile.DiffScopeBackground}"
+                              Padding="6,1"
+                              VerticalAlignment="Center">
+                        <TextBlock Classes="pill-text"
+                                   FontSize="10"
+                                   Text="{Binding SelectedChangedFile.DiffScopeLabel, FallbackValue=''}"
+                                   Foreground="{Binding SelectedChangedFile.DiffScopeForeground}" />
+                      </Border>
+                      <Border Grid.Column="1"
+                              Classes="pill"
+                              IsVisible="{Binding SelectedChangedFile.IsSubmoduleRelated, FallbackValue=False}"
+                              Background="{DynamicResource SubmodulePillBgBrush}"
+                              Padding="6,1"
+                              VerticalAlignment="Center"
+                              ToolTip.Tip="{Binding SelectedChangedFile.SubmoduleToolTip, FallbackValue=''}">
+                        <TextBlock Classes="pill-text"
+                                   FontSize="10"
+                                   Text="SUBMODULE"
+                                   Foreground="{DynamicResource SubmodulePillFgBrush}" />
+                      </Border>
+                      <TextBlock Grid.Column="2"
+                                 FontSize="12"
                                  FontWeight="SemiBold"
                                  TextTrimming="CharacterEllipsis"
+                                 VerticalAlignment="Center"
                                  Foreground="{DynamicResource PrimaryTextBrush}"
                                  Text="{Binding SelectedChangedFile.RelativePath, FallbackValue='Select a changed file to view diff'}" />
-                      <StackPanel Grid.Column="1"
+                      <StackPanel Grid.Column="3"
                                   IsVisible="{Binding IsDiffLoading}"
                                   Orientation="Horizontal"
                                   Spacing="6"
