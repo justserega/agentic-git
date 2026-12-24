@@ -165,10 +165,6 @@ jobs:
   pack-macos:
     needs: resolve-version
     runs-on: macos-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        rid: [osx-arm64, osx-x64]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -184,22 +180,39 @@ jobs:
           dotnet tool install -g vpk
           echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
 
-      - name: Download Previous macOS Release for Delta Updates
+      - name: Download Previous macOS Release for Delta Updates (osx-arm64)
         shell: bash
         continue-on-error: true
         run: |
-          mkdir -p dist/releases
-          vpk download github --repoUrl "https://github.com/${{ github.repository }}" --token "${{ secrets.GITHUB_TOKEN }}" --channel "${{ matrix.rid }}" --outputDir dist/releases
+          mkdir -p dist/releases/osx-arm64
+          vpk download github --repoUrl "https://github.com/${{ github.repository }}" --token "${{ secrets.GITHUB_TOKEN }}" --channel osx-arm64 --outputDir dist/releases/osx-arm64
 
-      - name: Publish and Pack macOS (${{ matrix.rid }})
+      - name: Publish and Pack macOS (osx-arm64)
         shell: bash
-        run: bash ./scripts/pack-macos.sh "${{ needs.resolve-version.outputs.version }}" "${{ matrix.rid }}" "dist/releases"
+        run: bash ./scripts/pack-macos.sh "${{ needs.resolve-version.outputs.version }}" "osx-arm64" "dist/releases/osx-arm64"
 
-      - name: Upload macOS Artifacts (${{ matrix.rid }})
+      - name: Upload macOS Artifacts (osx-arm64)
         uses: actions/upload-artifact@v4
         with:
-          name: velopack-${{ matrix.rid }}
-          path: dist/releases
+          name: velopack-osx-arm64
+          path: dist/releases/osx-arm64
+
+      - name: Download Previous macOS Release for Delta Updates (osx-x64)
+        shell: bash
+        continue-on-error: true
+        run: |
+          mkdir -p dist/releases/osx-x64
+          vpk download github --repoUrl "https://github.com/${{ github.repository }}" --token "${{ secrets.GITHUB_TOKEN }}" --channel osx-x64 --outputDir dist/releases/osx-x64
+
+      - name: Publish and Pack macOS (osx-x64)
+        shell: bash
+        run: bash ./scripts/pack-macos.sh "${{ needs.resolve-version.outputs.version }}" "osx-x64" "dist/releases/osx-x64"
+
+      - name: Upload macOS Artifacts (osx-x64)
+        uses: actions/upload-artifact@v4
+        with:
+          name: velopack-osx-x64
+          path: dist/releases/osx-x64
 
   publish-release:
     needs: [resolve-version, pack-windows, pack-macos]

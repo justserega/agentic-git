@@ -9,7 +9,8 @@ public sealed record PersistedAppState(
     bool AutoRefreshEnabled,
     bool IsDarkTheme,
     int SchemaVersion = 2,
-    bool PullUseRebase = false);
+    bool PullUseRebase = false,
+    bool PullUpdateSubmodules = false);
 
 public sealed class RepositoryStore
 {

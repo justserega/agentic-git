@@ -315,4 +315,211 @@ public sealed class PullPushConfirmTests
             }
         }
     }
+
+    [Fact]
+    public async Task ConfirmActionViewModel_SecondaryCheckboxUpdatesPreviewAndPassesBothChoices()
+    {
+        (bool primary, bool secondary)? captured = null;
+        var vm = new ConfirmActionViewModel(
+            title: "Pull Branch",
+            message: "Pull?",
+            checkboxLabel: "Rebase",
+            initialCheckboxChecked: false,
+            secondaryCheckboxLabel: "Update submodules",
+            initialSecondaryCheckboxChecked: false,
+            commandPreviewFactory2: (useRebase, updateSubmodules) =>
+            {
+                var pullCmd = useRebase ? "git pull --rebase" : "git pull --no-rebase";
+                return updateSubmodules ? $"{pullCmd} && git submodule update --recursive" : pullCmd;
+            },
+            executeWithSecondaryAsync: (useRebase, updateSubmodules) =>
+            {
+                captured = (useRebase, updateSubmodules);
+                return Task.FromResult(new ConfirmActionOutcome(true));
+            });
+
+        Assert.True(vm.HasSecondaryCheckbox);
+        Assert.Equal("git pull --no-rebase", vm.CommandPreview);
+
+        vm.IsSecondaryCheckboxChecked = true;
+        Assert.Equal("git pull --no-rebase && git submodule update --recursive", vm.CommandPreview);
+
+        vm.IsCheckboxChecked = true;
+        Assert.Equal("git pull --rebase && git submodule update --recursive", vm.CommandPreview);
+
+        await vm.ConfirmCommand.ExecuteAsync(null);
+        Assert.Equal((true, true), captured);
+    }
+
+    [Fact]
+    public void RepositoryStore_PersistsPullUpdateSubmodulesAndDefaultsLegacyStateToFalse()
+    {
+        var tempFile = Path.Combine(Path.GetTempPath(), $"agit-state-submod-{Guid.NewGuid():N}.json");
+        try
+        {
+            File.WriteAllText(tempFile, """
+                {
+                  "Repositories": [],
+                  "LastSelectedRepositoryPath": null,
+                  "AutoRefreshEnabled": true,
+                  "IsDarkTheme": false,
+                  "SchemaVersion": 2,
+                  "PullUseRebase": true
+                }
+                """);
+
+            var store = new RepositoryStore(tempFile);
+            var loadedLegacy = store.Load();
+            Assert.True(loadedLegacy.PullUseRebase);
+            Assert.False(loadedLegacy.PullUpdateSubmodules);
+
+            var json = System.Text.Json.JsonSerializer.Serialize(
+                loadedLegacy with { PullUpdateSubmodules = true });
+            File.WriteAllText(tempFile, json);
+
+            var loadedUpdated = store.Load();
+            Assert.True(loadedUpdated.PullUpdateSubmodules);
+        }
+        finally
+        {
+            if (File.Exists(tempFile))
+            {
+                File.Delete(tempFile);
+            }
+        }
+    }
+
+    [Fact]
+    public void GitWorktreeService_ParseSubmoduleStatus_ParsesAllStatesAndPathsWithSpaces()
+    {
+        const string sample = """
+             1111111111111111111111111111111111111111 libs/core (v1.0.0)
+            -2222222222222222222222222222222222222222 libs/uninit
+            +3333333333333333333333333333333333333333 third party/my lib (heads/main)
+            U4444444444444444444444444444444444444444 libs/conflict
+            """;
+
+        var parsed = GitWorktreeService.ParseSubmoduleStatus(sample);
+        Assert.Equal(4, parsed.Count);
+
+        Assert.Equal("libs/core", parsed[0].Path);
+        Assert.True(parsed[0].IsUpToDate);
+        Assert.Equal("up to date", parsed[0].StatusLabel);
+        Assert.Equal("v1.0.0", parsed[0].Describe);
+
+        Assert.Equal("libs/uninit", parsed[1].Path);
+        Assert.True(parsed[1].IsUninitialized);
+        Assert.Equal("uninitialized", parsed[1].StatusLabel);
+        Assert.Null(parsed[1].Describe);
+
+        Assert.Equal("third party/my lib", parsed[2].Path);
+        Assert.True(parsed[2].IsOutOfSync);
+        Assert.Equal("out of sync", parsed[2].StatusLabel);
+        Assert.Equal("heads/main", parsed[2].Describe);
+
+        Assert.Equal("libs/conflict", parsed[3].Path);
+        Assert.True(parsed[3].HasConflict);
+        Assert.Equal("conflict", parsed[3].StatusLabel);
+    }
+
+    [Fact]
+    public async Task GitWorktreeService_UpdateSubmodulesAsync_UpdatesOutOfSyncAndProtectsDirtySubmodules()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"agit-submod-update-{Guid.NewGuid():N}");
+        var subOrigin = Path.Combine(tempRoot, "sub-origin");
+        var mainOrigin = Path.Combine(tempRoot, "main-origin");
+        var client = Path.Combine(tempRoot, "client");
+        Directory.CreateDirectory(subOrigin);
+        Directory.CreateDirectory(mainOrigin);
+
+        var cli = new GitCliRunner();
+        var service = new GitWorktreeService(cli);
+        var previousAllowProtocol = Environment.GetEnvironmentVariable("GIT_ALLOW_PROTOCOL");
+
+        try
+        {
+            // Git 2.38+ disables local file:// transport for submodule clones unless explicitly allowed.
+            Environment.SetEnvironmentVariable("GIT_ALLOW_PROTOCOL", "file");
+
+            // 1. Create submodule repo with commit v1.
+            Assert.True((await cli.RunAsync(subOrigin, ["init", "-b", "main"], isReadOnly: false)).IsSuccess);
+            Assert.True((await cli.RunAsync(subOrigin, ["config", "user.email", "dev@test.local"], isReadOnly: false)).IsSuccess);
+            Assert.True((await cli.RunAsync(subOrigin, ["config", "user.name", "Dev"], isReadOnly: false)).IsSuccess);
+            await File.WriteAllTextAsync(Path.Combine(subOrigin, "lib.txt"), "v1\n");
+            Assert.True((await cli.RunAsync(subOrigin, ["add", "."], isReadOnly: false)).IsSuccess);
+            Assert.True((await cli.RunAsync(subOrigin, ["commit", "-m", "sub v1"], isReadOnly: false)).IsSuccess);
+
+            // 2. Create superproject referencing submodule at v1.
+            Assert.True((await cli.RunAsync(mainOrigin, ["init", "-b", "main"], isReadOnly: false)).IsSuccess);
+            Assert.True((await cli.RunAsync(mainOrigin, ["config", "user.email", "dev@test.local"], isReadOnly: false)).IsSuccess);
+            Assert.True((await cli.RunAsync(mainOrigin, ["config", "user.name", "Dev"], isReadOnly: false)).IsSuccess);
+            var addSub = await cli.RunAsync(mainOrigin, ["-c", "protocol.file.allow=always", "submodule", "add", subOrigin, "libs/sub"], isReadOnly: false);
+            Assert.True(addSub.IsSuccess, addSub.CombinedError);
+            Assert.True((await cli.RunAsync(mainOrigin, ["commit", "-m", "add sub v1"], isReadOnly: false)).IsSuccess);
+
+            // 3. Clone superproject WITHOUT initializing submodules first.
+            var clone = await cli.RunAsync(tempRoot, ["-c", "protocol.file.allow=always", "clone", mainOrigin, client], isReadOnly: false);
+            Assert.True(clone.IsSuccess, clone.CombinedError);
+            Assert.True((await cli.RunAsync(client, ["config", "protocol.file.allow", "always"], isReadOnly: false)).IsSuccess);
+
+            Assert.True(GitWorktreeService.HasSubmodules(client));
+            var initialStatuses = await service.GetSubmoduleStatusAsync(client);
+            Assert.Single(initialStatuses);
+            Assert.True(initialStatuses[0].IsUninitialized);
+
+            // 4. Init + update brings submodule to v1.
+            var initRes = await service.UpdateSubmodulesAsync(client, init: true, recursive: true);
+            Assert.True(initRes.IsSuccess, initRes.CombinedError);
+            Assert.Equal("v1\n", (await File.ReadAllTextAsync(Path.Combine(client, "libs", "sub", "lib.txt"))).Replace("\r\n", "\n"));
+
+            // 5. Advance submodule to v2 and record it in mainOrigin.
+            await File.WriteAllTextAsync(Path.Combine(subOrigin, "lib.txt"), "v2\n");
+            Assert.True((await cli.RunAsync(subOrigin, ["add", "."], isReadOnly: false)).IsSuccess);
+            Assert.True((await cli.RunAsync(subOrigin, ["commit", "-m", "sub v2"], isReadOnly: false)).IsSuccess);
+
+            var subInOrigin = Path.Combine(mainOrigin, "libs", "sub");
+            Assert.True((await cli.RunAsync(subInOrigin, ["-c", "protocol.file.allow=always", "pull", "origin", "main"], isReadOnly: false)).IsSuccess);
+            Assert.True((await cli.RunAsync(mainOrigin, ["add", "libs/sub"], isReadOnly: false)).IsSuccess);
+            Assert.True((await cli.RunAsync(mainOrigin, ["commit", "-m", "bump sub to v2"], isReadOnly: false)).IsSuccess);
+
+            // 6. Pull superproject -> submodule is out of sync until UpdateSubmodulesAsync runs.
+            var pullRes = await service.PullWorktreeAsync(client, rebase: false);
+            Assert.True(pullRes.IsSuccess, pullRes.CombinedError);
+            var afterPullStatuses = await service.GetSubmoduleStatusAsync(client);
+            Assert.Single(afterPullStatuses);
+            Assert.True(afterPullStatuses[0].IsOutOfSync);
+
+            // 7. Dirty submodule is NOT overwritten by UpdateSubmodulesAsync (fails safely).
+            var clientSubFile = Path.Combine(client, "libs", "sub", "lib.txt");
+            await File.WriteAllTextAsync(clientSubFile, "local dirty edit\n");
+            var dirtyUpdateRes = await service.UpdateSubmodulesAsync(client, init: false, recursive: true);
+            Assert.False(dirtyUpdateRes.IsSuccess);
+            Assert.Equal("local dirty edit\n", (await File.ReadAllTextAsync(clientSubFile)).Replace("\r\n", "\n"));
+
+            // 8. Clean submodule -> UpdateSubmodulesAsync succeeds and checks out v2.
+            Assert.True((await cli.RunAsync(Path.Combine(client, "libs", "sub"), ["checkout", "--", "lib.txt"], isReadOnly: false)).IsSuccess);
+            var cleanUpdateRes = await service.UpdateSubmodulesAsync(client, init: false, recursive: true);
+            Assert.True(cleanUpdateRes.IsSuccess, cleanUpdateRes.CombinedError);
+            Assert.Equal("v2\n", (await File.ReadAllTextAsync(clientSubFile)).Replace("\r\n", "\n"));
+
+            var finalStatuses = await service.GetSubmoduleStatusAsync(client);
+            Assert.Single(finalStatuses);
+            Assert.True(finalStatuses[0].IsUpToDate);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("GIT_ALLOW_PROTOCOL", previousAllowProtocol);
+            try
+            {
+                if (Directory.Exists(tempRoot))
+                {
+                    Directory.Delete(tempRoot, recursive: true);
+                }
+            }
+            catch
+            {
+                // Best-effort cleanup on Windows.
+            }
+        }
+    }
 }

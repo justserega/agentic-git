@@ -57,6 +57,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private string? _loadedDiffFilePath;
     private int _openModalCount;
     private bool _pullUseRebase;
+    private bool _pullUpdateSubmodules;
 
     public Func<Task<string?>>? PickFolderAsync { get; set; }
     public Func<string, Task>? CopyToClipboardAsync { get; set; }
@@ -135,6 +136,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     [NotifyPropertyChangedFor(nameof(CanPushSelectedWorktree))]
     [NotifyPropertyChangedFor(nameof(SelectedWorktreePushLabel))]
     [NotifyPropertyChangedFor(nameof(HighlightPushButton))]
+    [NotifyPropertyChangedFor(nameof(SelectedWorktreeHasSubmodules))]
+    [NotifyPropertyChangedFor(nameof(CanUpdateSelectedWorktreeSubmodules))]
+    [NotifyPropertyChangedFor(nameof(SelectedWorktreeSubmodulesLabel))]
     private WorktreeItemViewModel? _selectedWorktree;
 
     [ObservableProperty]
@@ -262,6 +266,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     [NotifyPropertyChangedFor(nameof(SelectedLocalBranchPullLabel))]
     [NotifyPropertyChangedFor(nameof(CanPushSelectedWorktree))]
     [NotifyPropertyChangedFor(nameof(CanPushSelectedLocalBranch))]
+    [NotifyPropertyChangedFor(nameof(CanUpdateSelectedWorktreeSubmodules))]
     [NotifyPropertyChangedFor(nameof(IsGlobalBusy))]
     [NotifyPropertyChangedFor(nameof(IsAnyBusy))]
     private bool _isPulling;
@@ -273,9 +278,21 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     [NotifyPropertyChangedFor(nameof(SelectedLocalBranchPushLabel))]
     [NotifyPropertyChangedFor(nameof(CanPullSelectedWorktree))]
     [NotifyPropertyChangedFor(nameof(CanPullSelectedLocalBranch))]
+    [NotifyPropertyChangedFor(nameof(CanUpdateSelectedWorktreeSubmodules))]
     [NotifyPropertyChangedFor(nameof(IsGlobalBusy))]
     [NotifyPropertyChangedFor(nameof(IsAnyBusy))]
     private bool _isPushing;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanPullSelectedWorktree))]
+    [NotifyPropertyChangedFor(nameof(CanPullSelectedLocalBranch))]
+    [NotifyPropertyChangedFor(nameof(CanPushSelectedWorktree))]
+    [NotifyPropertyChangedFor(nameof(CanPushSelectedLocalBranch))]
+    [NotifyPropertyChangedFor(nameof(CanUpdateSelectedWorktreeSubmodules))]
+    [NotifyPropertyChangedFor(nameof(SelectedWorktreeSubmodulesLabel))]
+    [NotifyPropertyChangedFor(nameof(IsGlobalBusy))]
+    [NotifyPropertyChangedFor(nameof(IsAnyBusy))]
+    private bool _isUpdatingSubmodules;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowEmptyCommitsMessage))]
@@ -406,7 +423,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     public string OutgoingCommitsBadgeText => $"↑{OutgoingCommitsCount} outgoing";
     private CommitItemViewModel? ActiveSelectedCommit => SelectedIncomingCommit ?? SelectedCommit;
     public bool HasDiffLines => DiffLines.Count > 0;
-    public bool IsGlobalBusy => IsLoading || IsFetching || IsPulling || IsPushing;
+    public bool IsGlobalBusy => IsLoading || IsFetching || IsPulling || IsPushing || IsUpdatingSubmodules;
     public bool IsAnyBusy => IsGlobalBusy || IsCommitsLoading || IsCommitSearching || IsCommitFilesLoading || IsDiffLoading;
     public bool ShowEmptyCommitsMessage => !HasCommits && !IsCommitsLoading && !IsCommitSearching;
     public bool ShowCommitsLoadingOverlay => (IsCommitsLoading || IsCommitSearching) && !HasCommits;
@@ -491,10 +508,14 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     public bool HasActiveIncoming => ActiveIncomingCount > 0;
     public string ActiveIncomingLabel => $"↓{ActiveIncomingCount} incoming";
     public string FetchButtonLabel => IsFetching ? "Fetching..." : "Fetch";
-    public bool CanPullSelectedWorktree => !IsPulling && !IsPushing && SelectedWorktree is { CanPull: true };
-    public bool CanPullSelectedLocalBranch => !IsPulling && !IsPushing && SelectedLocalBranch is { CanPull: true };
-    public bool CanPushSelectedWorktree => !IsPushing && !IsPulling && SelectedWorktree is { CanPush: true };
-    public bool CanPushSelectedLocalBranch => !IsPushing && !IsPulling && SelectedLocalBranch is { CanPush: true };
+    public bool CanPullSelectedWorktree => !IsPulling && !IsPushing && !IsUpdatingSubmodules && SelectedWorktree is { CanPull: true };
+    public bool CanPullSelectedLocalBranch => !IsPulling && !IsPushing && !IsUpdatingSubmodules && SelectedLocalBranch is { CanPull: true };
+    public bool CanPushSelectedWorktree => !IsPushing && !IsPulling && !IsUpdatingSubmodules && SelectedWorktree is { CanPush: true };
+    public bool CanPushSelectedLocalBranch => !IsPushing && !IsPulling && !IsUpdatingSubmodules && SelectedLocalBranch is { CanPush: true };
+    public bool SelectedWorktreeHasSubmodules => SelectedWorktree is { IsBare: false, DirectoryExists: true } wt
+        && GitWorktreeService.HasSubmodules(wt.Path);
+    public bool CanUpdateSelectedWorktreeSubmodules => !IsPulling && !IsPushing && !IsUpdatingSubmodules && SelectedWorktreeHasSubmodules;
+    public string SelectedWorktreeSubmodulesLabel => IsUpdatingSubmodules ? "Submodules..." : "Submodules";
 
     public string EmptyFilesMessage => ActiveSelectedCommit?.IsUncommitted == true
         ? "Working tree is clean."
@@ -533,7 +554,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         };
         _autoRefreshTimer.Tick += async (_, _) =>
         {
-            if (AutoRefreshEnabled && !IsLoading && !IsFetching && !IsPulling && !IsPushing && _openModalCount == 0 && SelectedRepository is not null)
+            if (AutoRefreshEnabled && !IsLoading && !IsFetching && !IsPulling && !IsPushing && !IsUpdatingSubmodules && _openModalCount == 0 && SelectedRepository is not null)
             {
                 await RefreshWorktreesAsync(silent: true);
             }
@@ -545,7 +566,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         };
         _autoFetchTimer.Tick += async (_, _) =>
         {
-            if (AutoRefreshEnabled && !IsFetching && !IsPulling && !IsPushing && SelectedRepository is not null)
+            if (AutoRefreshEnabled && !IsFetching && !IsPulling && !IsPushing && !IsUpdatingSubmodules && SelectedRepository is not null)
             {
                 await FetchRepositoryInternalAsync(SelectedRepository, silent: true);
             }
@@ -558,6 +579,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         AutoRefreshEnabled = state.AutoRefreshEnabled;
         IsDarkTheme = state.IsDarkTheme;
         _pullUseRebase = state.PullUseRebase;
+        _pullUpdateSubmodules = state.PullUpdateSubmodules;
         ApplyTheme();
 
         Repositories.Clear();
@@ -1572,10 +1594,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private async Task PullSelectedWorktreeAsync()
     {
         var worktree = SelectedWorktree;
-        if (worktree is null || !worktree.CanPull || IsPulling || IsPushing)
+        if (worktree is null || !worktree.CanPull || IsPulling || IsPushing || IsUpdatingSubmodules)
         {
             return;
         }
+
+        var hasSubmodules = GitWorktreeService.HasSubmodules(worktree.Path);
+        var hasDirtySubmodules = worktree.Model.ChangedFiles.Any(f => f.HasSubmoduleDirtyWorkTree);
 
         var detailLines = new List<string>
         {
@@ -1590,9 +1615,15 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             detailLines.Add($"Warning:  {worktree.TotalChanges} uncommitted change(s) in working tree");
         }
 
+        if (hasSubmodules && hasDirtySubmodules)
+        {
+            detailLines.Add("Warning:  Dirty submodule(s) detected; submodule update will not overwrite local changes");
+        }
+
         AppendIncomingCommitsPreview(detailLines);
 
         string? successStatus = null;
+        var branchPulled = false;
         var dialogVm = new ConfirmActionViewModel(
             title: "Pull Branch",
             message: $"Pull \"{worktree.BranchName}\" from {worktree.UpstreamBranch ?? "upstream"}?",
@@ -1600,14 +1631,29 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             detailIsMonospace: true,
             checkboxLabel: "Rebase local commits onto upstream (--rebase)",
             initialCheckboxChecked: _pullUseRebase,
+            secondaryCheckboxLabel: hasSubmodules
+                ? "Update submodules after pull (git submodule update --recursive)"
+                : null,
+            initialSecondaryCheckboxChecked: hasSubmodules && _pullUpdateSubmodules,
             confirmButtonText: "Pull",
             isDestructive: false,
             showCancelButton: true,
             confirmButtonTextFactory: useRebase => useRebase ? "Pull (Rebase)" : "Pull (Merge)",
-            commandPreviewFactory: useRebase => useRebase ? "git pull --rebase" : "git pull --no-rebase",
-            executeAsync: async useRebase =>
+            commandPreviewFactory2: (useRebase, updateSubmodules) =>
+            {
+                var pullCmd = useRebase ? "git pull --rebase" : "git pull --no-rebase";
+                return hasSubmodules && updateSubmodules
+                    ? $"{pullCmd} && git submodule update --recursive"
+                    : pullCmd;
+            },
+            executeWithSecondaryAsync: async (useRebase, updateSubmodules) =>
             {
                 _pullUseRebase = useRebase;
+                if (hasSubmodules)
+                {
+                    _pullUpdateSubmodules = updateSubmodules;
+                }
+
                 SaveState();
 
                 IsPulling = true;
@@ -1623,11 +1669,31 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                         return new ConfirmActionOutcome(false, result.CombinedError);
                     }
 
+                    branchPulled = true;
                     var output = result.StandardOutput.Trim();
                     var mode = useRebase ? "rebase" : "merge";
                     successStatus = string.IsNullOrWhiteSpace(output)
                         ? $"Pulled {worktree.BranchName} ({mode})."
                         : $"Pull ({mode}) {worktree.BranchName}: {output.Split('\n')[0].Trim()}";
+
+                    if (hasSubmodules && updateSubmodules)
+                    {
+                        StatusMessage = $"Updating submodules in {worktree.WorktreeAlias}...";
+                        var subResult = await _gitService.UpdateSubmodulesAsync(
+                            worktree.Path,
+                            init: false,
+                            recursive: true);
+
+                        if (!subResult.IsSuccess)
+                        {
+                            StatusMessage = $"Pulled {worktree.BranchName}, but submodule update failed";
+                            return new ConfirmActionOutcome(
+                                false,
+                                $"Branch pull succeeded, but submodule update failed:\n\n{subResult.CombinedError}");
+                        }
+
+                        successStatus = $"{successStatus} Submodules updated.";
+                    }
 
                     return new ConfirmActionOutcome(true);
                 }
@@ -1642,9 +1708,115 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 }
             });
 
+        var confirmed = await RunConfirmDialogAsync(dialogVm);
+        if (confirmed || branchPulled)
+        {
+            if (confirmed)
+            {
+                StatusMessage = successStatus ?? $"Pulled {worktree.BranchName}.";
+            }
+
+            await RefreshWorktreesAsync();
+        }
+    }
+
+    [RelayCommand]
+    private async Task UpdateSelectedWorktreeSubmodulesAsync()
+    {
+        var worktree = SelectedWorktree;
+        if (worktree is null || !CanUpdateSelectedWorktreeSubmodules)
+        {
+            return;
+        }
+
+        var statuses = await _gitService.GetSubmoduleStatusAsync(worktree.Path);
+        var hasUninitialized = statuses.Any(s => s.IsUninitialized);
+        var hasDirtySubmodules = worktree.Model.ChangedFiles.Any(f => f.HasSubmoduleDirtyWorkTree);
+
+        var detailLines = new List<string>
+        {
+            $"Worktree: {worktree.WorktreeAlias}",
+            $"Branch:   {worktree.BranchName}"
+        };
+
+        if (statuses.Count > 0)
+        {
+            detailLines.Add(string.Empty);
+            detailLines.Add($"Submodules ({statuses.Count}):");
+            const int maxShown = 12;
+            foreach (var entry in statuses.Take(maxShown))
+            {
+                detailLines.Add($"  {entry.Path}  [{entry.StatusLabel}]");
+            }
+
+            if (statuses.Count > maxShown)
+            {
+                detailLines.Add($"  ... and {statuses.Count - maxShown} more");
+            }
+        }
+        else
+        {
+            detailLines.Add("Submodules: .gitmodules detected");
+        }
+
+        if (hasDirtySubmodules)
+        {
+            detailLines.Add(string.Empty);
+            detailLines.Add("Warning:  Dirty submodule(s) detected; uncommitted changes will not be overwritten");
+        }
+
+        string? successStatus = null;
+        var dialogVm = new ConfirmActionViewModel(
+            title: "Update Submodules",
+            message: $"Update submodules in \"{worktree.WorktreeAlias}\" ({worktree.BranchName})?",
+            detail: string.Join(Environment.NewLine, detailLines),
+            detailIsMonospace: true,
+            checkboxLabel: "Initialize uninitialized submodules (--init)",
+            initialCheckboxChecked: hasUninitialized,
+            confirmButtonText: "Update Submodules",
+            isDestructive: false,
+            showCancelButton: true,
+            confirmButtonTextFactory: useInit => useInit ? "Init & Update" : "Update Submodules",
+            commandPreviewFactory: useInit => useInit
+                ? "git submodule update --init --recursive"
+                : "git submodule update --recursive",
+            executeAsync: async useInit =>
+            {
+                IsUpdatingSubmodules = true;
+                StatusMessage = $"Updating submodules in {worktree.WorktreeAlias}...";
+                try
+                {
+                    var result = await _gitService.UpdateSubmodulesAsync(
+                        worktree.Path,
+                        init: useInit,
+                        recursive: true);
+
+                    if (!result.IsSuccess)
+                    {
+                        StatusMessage = $"Submodule update failed in {worktree.WorktreeAlias}";
+                        return new ConfirmActionOutcome(false, result.CombinedError);
+                    }
+
+                    var output = result.StandardOutput.Trim();
+                    successStatus = string.IsNullOrWhiteSpace(output)
+                        ? $"Submodules are up to date in {worktree.WorktreeAlias}."
+                        : $"Submodules updated in {worktree.WorktreeAlias}.";
+                    return new ConfirmActionOutcome(true);
+                }
+                catch (Exception ex)
+                {
+                    StatusMessage = "Submodule update failed";
+                    return new ConfirmActionOutcome(false, ex.Message);
+                }
+                finally
+                {
+                    IsUpdatingSubmodules = false;
+                }
+            });
+
         if (await RunConfirmDialogAsync(dialogVm))
         {
-            StatusMessage = successStatus ?? $"Pulled {worktree.BranchName}.";
+            StatusMessage = successStatus ?? $"Updated submodules in {worktree.WorktreeAlias}.";
             await RefreshWorktreesAsync();
         }
     }
@@ -1654,13 +1826,19 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     {
         var branch = SelectedLocalBranch;
         var repo = SelectedRepository;
-        if (branch is null || repo is null || !branch.CanPull || IsPulling || IsPushing)
+        if (branch is null || repo is null || !branch.CanPull || IsPulling || IsPushing || IsUpdatingSubmodules)
         {
             return;
         }
 
         var isCheckedOut = !string.IsNullOrWhiteSpace(branch.CheckedOutWorktreePath)
             && Directory.Exists(branch.CheckedOutWorktreePath);
+        var hasSubmodules = isCheckedOut && GitWorktreeService.HasSubmodules(branch.CheckedOutWorktreePath);
+        var checkedOutWorktree = isCheckedOut
+            ? _allLoadedWorktrees.FirstOrDefault(w =>
+                string.Equals(w.Path, branch.CheckedOutWorktreePath, StringComparison.OrdinalIgnoreCase))
+            : null;
+        var hasDirtySubmodules = checkedOutWorktree?.Model.ChangedFiles.Any(f => f.HasSubmoduleDirtyWorkTree) ?? false;
 
         var detailLines = new List<string>
         {
@@ -1678,10 +1856,16 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             detailLines.Add("Mode:     In-memory (not checked out in a worktree)");
         }
 
+        if (hasSubmodules && hasDirtySubmodules)
+        {
+            detailLines.Add("Warning:  Dirty submodule(s) detected; submodule update will not overwrite local changes");
+        }
+
         AppendIncomingCommitsPreview(detailLines);
 
         var upstreamLabel = branch.UpstreamBranch ?? "upstream";
         string? successStatus = null;
+        var branchPulled = false;
         var dialogVm = new ConfirmActionViewModel(
             title: "Pull Local Branch",
             message: $"Pull \"{branch.Name}\" from {upstreamLabel}?",
@@ -1689,18 +1873,36 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             detailIsMonospace: true,
             checkboxLabel: "Rebase local commits onto upstream (--rebase)",
             initialCheckboxChecked: _pullUseRebase,
+            secondaryCheckboxLabel: hasSubmodules
+                ? "Update submodules after pull (git submodule update --recursive)"
+                : null,
+            initialSecondaryCheckboxChecked: hasSubmodules && _pullUpdateSubmodules,
             confirmButtonText: "Pull",
             isDestructive: false,
             showCancelButton: true,
             confirmButtonTextFactory: useRebase => useRebase ? "Pull (Rebase)" : "Pull (Merge)",
-            commandPreviewFactory: isCheckedOut
-                ? useRebase => useRebase ? "git pull --rebase" : "git pull --no-rebase"
-                : useRebase => useRebase
-                    ? $"git fetch && replay onto {upstreamLabel} (in-memory)"
-                    : $"git fetch && merge-tree {upstreamLabel} (in-memory)",
-            executeAsync: async useRebase =>
+            commandPreviewFactory2: (useRebase, updateSubmodules) =>
+            {
+                if (!isCheckedOut)
+                {
+                    return useRebase
+                        ? $"git fetch && replay onto {upstreamLabel} (in-memory)"
+                        : $"git fetch && merge-tree {upstreamLabel} (in-memory)";
+                }
+
+                var pullCmd = useRebase ? "git pull --rebase" : "git pull --no-rebase";
+                return hasSubmodules && updateSubmodules
+                    ? $"{pullCmd} && git submodule update --recursive"
+                    : pullCmd;
+            },
+            executeWithSecondaryAsync: async (useRebase, updateSubmodules) =>
             {
                 _pullUseRebase = useRebase;
+                if (hasSubmodules)
+                {
+                    _pullUpdateSubmodules = updateSubmodules;
+                }
+
                 SaveState();
 
                 IsPulling = true;
@@ -1719,10 +1921,31 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                         return new ConfirmActionOutcome(false, result.CombinedError);
                     }
 
+                    branchPulled = true;
                     var output = result.StandardOutput.Trim();
                     successStatus = !string.IsNullOrWhiteSpace(output)
                         ? output.Split('\n')[0].Trim()
                         : $"Updated branch {branch.Name} from {upstreamLabel} ({(useRebase ? "rebase" : "merge")}).";
+
+                    if (hasSubmodules && updateSubmodules && !string.IsNullOrWhiteSpace(branch.CheckedOutWorktreePath))
+                    {
+                        StatusMessage = $"Updating submodules in {branch.CheckedOutWorktreeAlias}...";
+                        var subResult = await _gitService.UpdateSubmodulesAsync(
+                            branch.CheckedOutWorktreePath,
+                            init: false,
+                            recursive: true);
+
+                        if (!subResult.IsSuccess)
+                        {
+                            StatusMessage = $"Pulled {branch.Name}, but submodule update failed";
+                            return new ConfirmActionOutcome(
+                                false,
+                                $"Branch pull succeeded, but submodule update failed:\n\n{subResult.CombinedError}");
+                        }
+
+                        successStatus = $"{successStatus} Submodules updated.";
+                    }
+
                     return new ConfirmActionOutcome(true);
                 }
                 catch (Exception ex)
@@ -1736,9 +1959,14 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 }
             });
 
-        if (await RunConfirmDialogAsync(dialogVm))
+        var confirmed = await RunConfirmDialogAsync(dialogVm);
+        if (confirmed || branchPulled)
         {
-            StatusMessage = successStatus ?? $"Updated branch {branch.Name}.";
+            if (confirmed)
+            {
+                StatusMessage = successStatus ?? $"Updated branch {branch.Name}.";
+            }
+
             await RefreshWorktreesAsync();
         }
     }
@@ -4160,7 +4388,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             LastSelectedRepositoryPath: SelectedRepository?.RootPath,
             AutoRefreshEnabled: AutoRefreshEnabled,
             IsDarkTheme: IsDarkTheme,
-            PullUseRebase: _pullUseRebase);
+            PullUseRebase: _pullUseRebase,
+            PullUpdateSubmodules: _pullUpdateSubmodules);
 
         _store.Save(state);
     }

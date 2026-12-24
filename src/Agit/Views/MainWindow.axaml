@@ -871,6 +871,13 @@
                             FontSize="12"
                             Command="{Binding PushSelectedWorktreeCommand}"
                             ToolTip.Tip="Push outgoing commits to remote (git push)" />
+                    <Button Content="{Binding SelectedWorktreeSubmodulesLabel}"
+                            IsVisible="{Binding SelectedWorktreeHasSubmodules}"
+                            IsEnabled="{Binding CanUpdateSelectedWorktreeSubmodules}"
+                            Padding="10,4"
+                            FontSize="12"
+                            Command="{Binding UpdateSelectedWorktreeSubmodulesCommand}"
+                            ToolTip.Tip="Update submodules in this worktree (git submodule update)" />
                     <Button Classes="icon-btn"
                             Command="{Binding OpenSelectedInTerminalCommand}"
                             ToolTip.Tip="Open in Terminal">

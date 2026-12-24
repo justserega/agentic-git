@@ -971,6 +971,115 @@ public sealed class GitWorktreeService
             isReadOnly: false);
     }
 
+    public static bool HasSubmodules(string? worktreePath)
+    {
+        return !string.IsNullOrWhiteSpace(worktreePath)
+            && File.Exists(Path.Combine(worktreePath, ".gitmodules"));
+    }
+
+    public async Task<IReadOnlyList<SubmoduleStatusEntry>> GetSubmoduleStatusAsync(
+        string worktreePath,
+        CancellationToken cancellationToken = default)
+    {
+        if (!HasSubmodules(worktreePath))
+        {
+            return [];
+        }
+
+        var res = await _git.RunAsync(
+            worktreePath,
+            ["submodule", "status", "--recursive"],
+            cancellationToken,
+            timeoutMs: 15000,
+            isReadOnly: true);
+
+        if (!res.IsSuccess || string.IsNullOrWhiteSpace(res.StandardOutput))
+        {
+            return [];
+        }
+
+        return ParseSubmoduleStatus(res.StandardOutput);
+    }
+
+    public static IReadOnlyList<SubmoduleStatusEntry> ParseSubmoduleStatus(string stdout)
+    {
+        if (string.IsNullOrWhiteSpace(stdout))
+        {
+            return [];
+        }
+
+        var result = new List<SubmoduleStatusEntry>();
+        var lines = stdout.Replace("\r\n", "\n").Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        foreach (var rawLine in lines)
+        {
+            if (rawLine.Length < 43)
+            {
+                continue;
+            }
+
+            var statusChar = rawLine[0];
+            if (statusChar is not (' ' or '-' or '+' or 'U'))
+            {
+                continue;
+            }
+
+            var rest = rawLine[1..];
+            var firstSpace = rest.IndexOf(' ');
+            if (firstSpace < 7)
+            {
+                continue;
+            }
+
+            var sha = rest[..firstSpace];
+            var remainder = rest[(firstSpace + 1)..].TrimEnd();
+            if (string.IsNullOrWhiteSpace(remainder))
+            {
+                continue;
+            }
+
+            string path = remainder;
+            string? describe = null;
+            if (remainder.EndsWith(')'))
+            {
+                var openParen = remainder.LastIndexOf(" (", StringComparison.Ordinal);
+                if (openParen > 0)
+                {
+                    path = remainder[..openParen];
+                    describe = remainder[(openParen + 2)..^1];
+                }
+            }
+
+            result.Add(new SubmoduleStatusEntry(path, sha, statusChar, describe));
+        }
+
+        return result;
+    }
+
+    public async Task<GitCommandResult> UpdateSubmodulesAsync(
+        string worktreePath,
+        bool init = false,
+        bool recursive = true,
+        CancellationToken cancellationToken = default)
+    {
+        var args = new List<string> { "submodule", "update" };
+        if (init)
+        {
+            args.Add("--init");
+        }
+
+        if (recursive)
+        {
+            args.Add("--recursive");
+        }
+
+        return await _git.RunAsync(
+            worktreePath,
+            args,
+            cancellationToken,
+            timeoutMs: 180000,
+            isReadOnly: false);
+    }
+
     public async Task<GitCommandResult> PullLocalBranchAsync(
         string repoPath,
         string branchName,
