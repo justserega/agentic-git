@@ -1,5 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:chrome="using:Avalonia.Controls.Chrome"
         xmlns:vm="using:Agit.ViewModels"
         x:Class="Agit.Views.CreateWorktreeWindow"
         x:DataType="vm:CreateWorktreeViewModel"
@@ -10,10 +11,15 @@
         CanResize="False"
         ShowInTaskbar="False"
         WindowStartupLocation="CenterOwner"
-        WindowDecorations="BorderOnly"
+        WindowDecorations="Full"
         ExtendClientAreaToDecorationsHint="True"
-        ExtendClientAreaTitleBarHeightHint="-1"
+        ExtendClientAreaTitleBarHeightHint="38"
+        chrome:WindowDrawnDecorations.TitleBarDecorations="CloseButton"
         Background="{DynamicResource CardBackgroundBrush}">
+
+  <Window.Resources>
+    <x:Double x:Key="CaptionButtonHeight">37</x:Double>
+  </Window.Resources>
 
   <Window.KeyBindings>
     <KeyBinding Gesture="Escape" Command="{Binding CancelCommand}" />
@@ -30,9 +36,10 @@
               Background="{DynamicResource TopBarBackgroundBrush}"
               BorderBrush="{DynamicResource SubtleBorderBrush}"
               BorderThickness="0,0,0,1"
-              Padding="14,0,0,0"
+              Padding="14,0,50,0"
+              chrome:WindowDecorationProperties.ElementRole="TitleBar"
               PointerPressed="OnHeaderPointerPressed">
-        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
           <Image Grid.Column="0"
                  Source="avares://Agit/Assets/Agit.png"
                  Width="18"
@@ -45,13 +52,6 @@
                      FontWeight="SemiBold"
                      VerticalAlignment="Center"
                      Foreground="{DynamicResource PrimaryTextBrush}" />
-          <Button x:Name="CloseCaptionButton"
-                  Grid.Column="2"
-                  Classes="caption-btn close"
-                  Height="37"
-                  Content="✕"
-                  ToolTip.Tip="Close (Esc)"
-                  Command="{Binding CancelCommand}" />
         </Grid>
       </Border>
 

@@ -18,10 +18,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private readonly AppUpdateService _updateService;
     private readonly DispatcherTimer _autoRefreshTimer;
     private readonly DispatcherTimer _autoFetchTimer;
+    private readonly DispatcherTimer _updateCheckTimer;
     private readonly HashSet<string> _initialFetchedRepos = new(StringComparer.OrdinalIgnoreCase);
 
     private const int DefaultCommitLoadLimit = 80;
     private const int CommitSearchLimit = 200;
+    private static readonly TimeSpan UpdateCheckInterval = TimeSpan.FromMinutes(20);
 
     private CancellationTokenSource? _refreshCts;
     private CancellationTokenSource? _commitsCts;
@@ -30,6 +32,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private CancellationTokenSource? _diffCts;
     private CancellationTokenSource? _updateCts;
     private UpdateInfo? _availableUpdate;
+    private bool _isCheckingForUpdates;
     private bool _disposed;
     private List<WorktreeItemViewModel> _allLoadedWorktrees = [];
     private List<LocalBranchItemViewModel> _allLoadedBranches = [];
@@ -64,6 +67,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     public Func<CreateWorktreeViewModel, Task<string?>>? ShowCreateWorktreeDialogAsync { get; set; }
     public Func<CommitDetailsViewModel, Task>? ShowCommitDetailsDialogAsync { get; set; }
     public Func<ConfirmActionViewModel, Task<bool>>? ShowConfirmDialogAsync { get; set; }
+    public Func<SettingsViewModel, Task>? ShowSettingsDialogAsync { get; set; }
     public Action? RequestFocusCommitSearch { get; set; }
     public Action? RequestScrollSelectedCommitIntoView { get; set; }
 
@@ -571,6 +575,15 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 await FetchRepositoryInternalAsync(SelectedRepository, silent: true);
             }
         };
+
+        _updateCheckTimer = new DispatcherTimer
+        {
+            Interval = UpdateCheckInterval
+        };
+        _updateCheckTimer.Tick += async (_, _) =>
+        {
+            await CheckForUpdatesInBackgroundAsync(initialDelay: false);
+        };
     }
 
     public async Task InitializeAsync()
@@ -626,26 +639,38 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             _ = TriggerInitialFetchIfNeededAsync(SelectedRepository);
         }
 
-        _ = CheckForUpdatesInBackgroundAsync();
+        if (_updateService.IsInstalled)
+        {
+            _updateCheckTimer.Start();
+            _ = CheckForUpdatesInBackgroundAsync(initialDelay: true);
+        }
     }
 
-    private async Task CheckForUpdatesInBackgroundAsync()
+    private async Task CheckForUpdatesInBackgroundAsync(bool initialDelay = false)
     {
-        if (_disposed || !_updateService.IsInstalled)
+        if (_disposed
+            || !_updateService.IsInstalled
+            || _isCheckingForUpdates
+            || IsDownloadingUpdate
+            || IsUpdateReadyToRestart)
         {
             return;
         }
 
+        _isCheckingForUpdates = true;
         try
         {
-            await Task.Delay(TimeSpan.FromSeconds(3));
-            if (_disposed)
+            if (initialDelay)
             {
-                return;
+                await Task.Delay(TimeSpan.FromSeconds(3));
+                if (_disposed || IsDownloadingUpdate || IsUpdateReadyToRestart)
+                {
+                    return;
+                }
             }
 
             var update = await _updateService.CheckForUpdatesAsync();
-            if (_disposed || update is null)
+            if (_disposed || update is null || IsDownloadingUpdate || IsUpdateReadyToRestart)
             {
                 return;
             }
@@ -656,6 +681,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         catch
         {
             // Silently ignore background update check failures (e.g. offline or rate-limited).
+        }
+        finally
+        {
+            _isCheckingForUpdates = false;
         }
     }
 
@@ -1429,6 +1458,58 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         IsDarkTheme = !IsDarkTheme;
         ApplyTheme();
         SaveState();
+    }
+
+    [RelayCommand]
+    private async Task OpenSettingsAsync()
+    {
+        if (ShowSettingsDialogAsync is null)
+        {
+            return;
+        }
+
+        var settingsVm = new SettingsViewModel(
+            currentVersion: _updateService.CurrentVersion,
+            autoRefreshEnabled: AutoRefreshEnabled,
+            isDarkTheme: IsDarkTheme,
+            pullUseRebase: _pullUseRebase,
+            pullUpdateSubmodules: _pullUpdateSubmodules,
+            onAutoRefreshChanged: value => AutoRefreshEnabled = value,
+            onIsDarkThemeChanged: value =>
+            {
+                if (IsDarkTheme != value)
+                {
+                    IsDarkTheme = value;
+                    ApplyTheme();
+                    SaveState();
+                }
+            },
+            onPullUseRebaseChanged: value =>
+            {
+                if (_pullUseRebase != value)
+                {
+                    _pullUseRebase = value;
+                    SaveState();
+                }
+            },
+            onPullUpdateSubmodulesChanged: value =>
+            {
+                if (_pullUpdateSubmodules != value)
+                {
+                    _pullUpdateSubmodules = value;
+                    SaveState();
+                }
+            });
+
+        _openModalCount++;
+        try
+        {
+            await ShowSettingsDialogAsync(settingsVm);
+        }
+        finally
+        {
+            _openModalCount--;
+        }
     }
 
     [RelayCommand]
@@ -4404,6 +4485,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         _disposed = true;
         _autoRefreshTimer.Stop();
         _autoFetchTimer.Stop();
+        _updateCheckTimer.Stop();
         CancelAndDispose(ref _refreshCts);
         CancelAndDispose(ref _commitsCts);
         CancelAndDispose(ref _commitSearchCts);

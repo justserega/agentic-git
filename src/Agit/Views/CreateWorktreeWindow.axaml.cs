@@ -15,11 +15,8 @@ public sealed partial class CreateWorktreeWindow : Window
 
         if (OperatingSystem.IsMacOS())
         {
-            WindowDecorations = WindowDecorations.Full;
-            ExtendClientAreaToDecorationsHint = true;
             ExtendClientAreaTitleBarHeightHint = 40;
             TitleBarHost.Height = 40;
-            CloseCaptionButton.IsVisible = false;
             TitleBarHost.Padding = new Thickness(84, 0, 14, 0);
         }
 

@@ -31,11 +31,8 @@ public sealed partial class MainWindow : Window
 
         if (OperatingSystem.IsMacOS())
         {
-            WindowDecorations = WindowDecorations.Full;
-            ExtendClientAreaToDecorationsHint = true;
             ExtendClientAreaTitleBarHeightHint = 46;
             TitleBarHost.Height = 46;
-            WindowCaptionButtons.IsVisible = false;
             UpdateMacTitleBarPadding();
             CommitSearchTextBox.PlaceholderText = "Search commits (⌘F)...";
         }
@@ -240,32 +237,12 @@ public sealed partial class MainWindow : Window
                 ? OffScreenMargin
                 : new Thickness(0);
 
-            MaximizeRestoreButton.Content = isMaximized ? "❐" : "☐";
-            ToolTip.SetTip(MaximizeRestoreButton, isMaximized ? "Restore" : "Maximize");
-
             if (OperatingSystem.IsMacOS())
             {
                 MacWindowChrome.ApplyUnifiedToolbar(this);
                 UpdateMacTitleBarPadding();
             }
         }
-    }
-
-    private void OnMinimizeClick(object? sender, RoutedEventArgs e)
-    {
-        WindowState = WindowState.Minimized;
-    }
-
-    private void OnMaximizeRestoreClick(object? sender, RoutedEventArgs e)
-    {
-        WindowState = WindowState == WindowState.Maximized
-            ? WindowState.Normal
-            : WindowState.Maximized;
-    }
-
-    private void OnCloseClick(object? sender, RoutedEventArgs e)
-    {
-        Close();
     }
 
     private void OnTitleBarPointerPressed(object? sender, PointerPressedEventArgs e)
@@ -378,6 +355,16 @@ public sealed partial class MainWindow : Window
             };
 
             return await dialog.ShowDialog<bool>(this);
+        };
+
+        vm.ShowSettingsDialogAsync = async settingsVm =>
+        {
+            var dialog = new SettingsWindow
+            {
+                DataContext = settingsVm
+            };
+
+            await dialog.ShowDialog(this);
         };
 
         vm.RequestFocusCommitSearch = FocusCommitSearchBox;

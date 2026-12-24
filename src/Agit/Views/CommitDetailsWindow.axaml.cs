@@ -16,11 +16,8 @@ public sealed partial class CommitDetailsWindow : Window
 
         if (OperatingSystem.IsMacOS())
         {
-            WindowDecorations = WindowDecorations.Full;
-            ExtendClientAreaToDecorationsHint = true;
             ExtendClientAreaTitleBarHeightHint = 44;
             TitleBarHost.Height = 44;
-            CloseCaptionButton.IsVisible = false;
             TitleBarHost.Padding = new Thickness(88, 0, 14, 0);
         }
 

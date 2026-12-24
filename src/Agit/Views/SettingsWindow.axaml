@@ -1,0 +1,151 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:chrome="using:Avalonia.Controls.Chrome"
+        xmlns:vm="using:Agit.ViewModels"
+        x:Class="Agit.Views.SettingsWindow"
+        x:DataType="vm:SettingsViewModel"
+        Title="Settings"
+        Icon="avares://Agit/Assets/Agit.ico"
+        Width="460"
+        SizeToContent="Height"
+        CanResize="False"
+        ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner"
+        WindowDecorations="Full"
+        ExtendClientAreaToDecorationsHint="True"
+        ExtendClientAreaTitleBarHeightHint="38"
+        chrome:WindowDrawnDecorations.TitleBarDecorations="CloseButton"
+        Background="{DynamicResource CardBackgroundBrush}">
+
+  <Window.Resources>
+    <x:Double x:Key="CaptionButtonHeight">37</x:Double>
+  </Window.Resources>
+
+  <Window.KeyBindings>
+    <KeyBinding Gesture="Escape" Command="{Binding CloseCommand}" />
+  </Window.KeyBindings>
+
+  <Border BorderBrush="{DynamicResource SubtleBorderBrush}"
+          BorderThickness="1">
+    <Grid RowDefinitions="Auto,Auto,Auto">
+
+      <!-- Modal Title Bar -->
+      <Border x:Name="TitleBarHost"
+              Grid.Row="0"
+              Height="38"
+              Background="{DynamicResource TopBarBackgroundBrush}"
+              BorderBrush="{DynamicResource SubtleBorderBrush}"
+              BorderThickness="0,0,0,1"
+              Padding="14,0,50,0"
+              chrome:WindowDecorationProperties.ElementRole="TitleBar"
+              PointerPressed="OnHeaderPointerPressed">
+        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+          <Image Grid.Column="0"
+                 Source="avares://Agit/Assets/Agit.png"
+                 Width="18"
+                 Height="18"
+                 VerticalAlignment="Center"
+                 RenderOptions.BitmapInterpolationMode="HighQuality" />
+          <TextBlock Grid.Column="1"
+                     Text="Settings"
+                     FontSize="13.5"
+                     FontWeight="SemiBold"
+                     VerticalAlignment="Center"
+                     Foreground="{DynamicResource PrimaryTextBrush}" />
+        </Grid>
+      </Border>
+
+      <!-- Modal Body -->
+      <StackPanel Grid.Row="1" Margin="18,16,18,16" Spacing="14">
+
+        <!-- Auto-Refresh Section -->
+        <Border Background="{DynamicResource CardElevatedBrush}"
+                BorderBrush="{DynamicResource SubtleBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="7"
+                Padding="12,10">
+          <StackPanel Spacing="6">
+            <TextBlock Text="REFRESH &amp; SYNC"
+                       FontSize="10.5"
+                       FontWeight="Bold"
+                       LetterSpacing="0.8"
+                       Foreground="{DynamicResource MutedTextBrush}" />
+
+            <CheckBox Content="Auto-refresh every 5 seconds"
+                      IsChecked="{Binding AutoRefreshEnabled, Mode=TwoWay}"
+                      FontSize="12.5" />
+            <TextBlock Text="Automatically refreshes worktrees every 5s and fetches remotes every 60s."
+                       FontSize="11"
+                       TextWrapping="Wrap"
+                       Margin="28,-2,0,0"
+                       Foreground="{DynamicResource MutedTextBrush}" />
+          </StackPanel>
+        </Border>
+
+        <!-- Git Pull Defaults Section -->
+        <Border Background="{DynamicResource CardElevatedBrush}"
+                BorderBrush="{DynamicResource SubtleBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="7"
+                Padding="12,10">
+          <StackPanel Spacing="6">
+            <TextBlock Text="PULL DEFAULTS"
+                       FontSize="10.5"
+                       FontWeight="Bold"
+                       LetterSpacing="0.8"
+                       Foreground="{DynamicResource MutedTextBrush}" />
+
+            <CheckBox Content="Use rebase on pull (--rebase)"
+                      IsChecked="{Binding PullUseRebase, Mode=TwoWay}"
+                      FontSize="12.5" />
+
+            <CheckBox Content="Update submodules on pull"
+                      IsChecked="{Binding PullUpdateSubmodules, Mode=TwoWay}"
+                      FontSize="12.5" />
+          </StackPanel>
+        </Border>
+
+        <!-- Appearance Section -->
+        <Border Background="{DynamicResource CardElevatedBrush}"
+                BorderBrush="{DynamicResource SubtleBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="7"
+                Padding="12,10">
+          <StackPanel Spacing="6">
+            <TextBlock Text="APPEARANCE"
+                       FontSize="10.5"
+                       FontWeight="Bold"
+                       LetterSpacing="0.8"
+                       Foreground="{DynamicResource MutedTextBrush}" />
+
+            <CheckBox Content="Dark theme"
+                      IsChecked="{Binding IsDarkTheme, Mode=TwoWay}"
+                      FontSize="12.5" />
+          </StackPanel>
+        </Border>
+
+      </StackPanel>
+
+      <!-- Modal Footer -->
+      <Border Grid.Row="2"
+              Background="{DynamicResource CodeHeaderBgBrush}"
+              BorderBrush="{DynamicResource SubtleBorderBrush}"
+              BorderThickness="0,1,0,0"
+              Padding="18,10">
+        <Grid ColumnDefinitions="*,Auto">
+          <TextBlock Grid.Column="0"
+                     Text="{Binding AppVersionText}"
+                     FontSize="11.5"
+                     VerticalAlignment="Center"
+                     Foreground="{DynamicResource MutedTextBrush}" />
+          <Button Grid.Column="1"
+                  Content="Close"
+                  Classes="accent"
+                  Padding="16,5"
+                  FontSize="12"
+                  Command="{Binding CloseCommand}" />
+        </Grid>
+      </Border>
+    </Grid>
+  </Border>
+</Window>

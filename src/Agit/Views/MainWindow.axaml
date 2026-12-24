@@ -1,5 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:chrome="using:Avalonia.Controls.Chrome"
         xmlns:vm="using:Agit.ViewModels"
         xmlns:ctrl="using:Agit.Controls"
         x:Class="Agit.Views.MainWindow"
@@ -10,10 +11,15 @@
         Height="880"
         MinWidth="1000"
         MinHeight="640"
-        WindowDecorations="BorderOnly"
+        WindowDecorations="Full"
         ExtendClientAreaToDecorationsHint="True"
-        ExtendClientAreaTitleBarHeightHint="-1"
+        ExtendClientAreaTitleBarHeightHint="40"
+        chrome:WindowDrawnDecorations.TitleBarDecorations="MinimizeButton, MaximizeButton, CloseButton"
         Background="{DynamicResource AppBackgroundBrush}">
+
+  <Window.Resources>
+    <x:Double x:Key="CaptionButtonHeight">39</x:Double>
+  </Window.Resources>
 
   <Window.KeyBindings>
     <KeyBinding Gesture="F5" Command="{Binding RefreshCommand}" />
@@ -32,7 +38,8 @@
               Background="{DynamicResource TopBarBackgroundBrush}"
               BorderBrush="{DynamicResource SubtleBorderBrush}"
               BorderThickness="0,0,0,1"
-              Padding="10,0,0,0"
+              Padding="10,0,142,0"
+              chrome:WindowDecorationProperties.ElementRole="TitleBar"
               PointerPressed="OnTitleBarPointerPressed"
               DoubleTapped="OnTitleBarDoubleTapped">
       <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
@@ -71,6 +78,7 @@
                 <DataTemplate x:DataType="vm:RepositoryItemViewModel">
                   <Border Classes="project-tab"
                           Classes.selected="{Binding IsSelected}"
+                          chrome:WindowDecorationProperties.ElementRole="User"
                           PointerPressed="OnProjectTabPointerPressed"
                           ToolTip.Tip="{Binding RootPath}">
                     <Border.ContextMenu>
@@ -116,90 +124,73 @@
                     HorizontalContentAlignment="Center"
                     VerticalContentAlignment="Center"
                     VerticalAlignment="Center"
+                    chrome:WindowDecorationProperties.ElementRole="User"
                     ToolTip.Tip="Add repository folder (Ctrl+O)"
                     Command="{Binding AddRepositoryViaPickerCommand}" />
           </StackPanel>
         </ScrollViewer>
 
-        <!-- Right Global Controls + Optional Custom Caption Buttons (non-macOS) -->
+        <!-- Right Global Controls -->
         <StackPanel Grid.Column="2"
                     Orientation="Horizontal"
-                    VerticalAlignment="Stretch">
-          <StackPanel Orientation="Horizontal"
-                      Spacing="5"
-                      VerticalAlignment="Center">
-            <Button IsVisible="{Binding HasAvailableUpdate}"
-                    Content="{Binding UpdateButtonLabel}"
-                    Classes="accent"
-                    IsEnabled="{Binding CanInstallUpdate}"
-                    Padding="8,3"
-                    FontSize="11.5"
-                    Command="{Binding InstallAvailableUpdateCommand}"
-                    ToolTip.Tip="{Binding UpdateButtonToolTip}" />
-            <Button Content="{Binding FetchButtonLabel}"
-                    IsEnabled="{Binding HasRepositories}"
-                    Padding="8,3"
-                    FontSize="11.5"
-                    Command="{Binding FetchActiveRepositoryCommand}"
-                    ToolTip.Tip="Fetch updates from all remotes (git fetch --all --prune)" />
-            <Button Content="Refresh"
-                    Padding="8,3"
-                    FontSize="11.5"
-                    Command="{Binding RefreshCommand}"
-                    ToolTip.Tip="Refresh worktrees (F5 / Ctrl+R)" />
-            <ToggleButton Content="Auto 5s"
-                          Padding="8,3"
-                          FontSize="11.5"
-                          IsChecked="{Binding AutoRefreshEnabled, Mode=TwoWay}"
-                          ToolTip.Tip="Automatically refresh every 5 seconds" />
-            <Button Content="{Binding ThemeToggleLabel}"
-                    Padding="8,3"
-                    FontSize="11.5"
-                    Command="{Binding ToggleThemeCommand}"
-                    ToolTip.Tip="Switch Light / Dark theme" />
-          </StackPanel>
-
-          <!-- Custom 3 Window Caption Buttons (Windows / Linux) -->
-          <StackPanel x:Name="WindowCaptionButtons"
-                      Orientation="Horizontal"
-                      Margin="10,0,0,0"
-                      VerticalAlignment="Stretch">
-            <Button Classes="caption-btn"
-                    Content="─"
-                    ToolTip.Tip="Minimize"
-                    Click="OnMinimizeClick" />
-            <Button x:Name="MaximizeRestoreButton"
-                    Classes="caption-btn"
-                    Content="☐"
-                    ToolTip.Tip="Maximize"
-                    Click="OnMaximizeRestoreClick" />
-            <Button Classes="caption-btn close"
-                    Content="✕"
-                    ToolTip.Tip="Close"
-                    Click="OnCloseClick" />
-          </StackPanel>
+                    Spacing="4"
+                    VerticalAlignment="Center"
+                    chrome:WindowDecorationProperties.ElementRole="User">
+          <Button IsVisible="{Binding HasAvailableUpdate}"
+                  Content="{Binding UpdateButtonLabel}"
+                  Classes="accent"
+                  IsEnabled="{Binding CanInstallUpdate}"
+                  Padding="8,3"
+                  FontSize="11.5"
+                  Margin="0,0,2,0"
+                  Command="{Binding InstallAvailableUpdateCommand}"
+                  ToolTip.Tip="{Binding UpdateButtonToolTip}" />
+          <Button Classes="header-icon-btn"
+                  Command="{Binding ToggleThemeCommand}"
+                  ToolTip.Tip="Switch Light / Dark theme">
+            <Panel>
+              <PathIcon IsVisible="{Binding !IsDarkTheme}"
+                        Width="14"
+                        Height="14"
+                        Data="M12,3 A9,9 0 1,0 21,12 A7,7 0 0,1 12,3 Z" />
+              <PathIcon IsVisible="{Binding IsDarkTheme}"
+                        Width="14"
+                        Height="14"
+                        Data="M12,7 C9.24,7 7,9.24 7,12 C7,14.76 9.24,17 12,17 C14.76,17 17,14.76 17,12 C17,9.24 14.76,7 12,7 Z M11,1 L13,1 L13,4.5 L11,4.5 Z M11,19.5 L13,19.5 L13,23 L11,23 Z M1,11 L4.5,11 L4.5,13 L1,13 Z M19.5,11 L23,11 L23,13 L19.5,13 Z M3.55,4.96 L4.96,3.55 L7.44,6.02 L6.02,7.44 Z M16.56,17.98 L17.98,16.56 L20.45,19.04 L19.04,20.45 Z M19.04,3.55 L20.45,4.96 L17.98,7.44 L16.56,6.02 Z M6.02,16.56 L7.44,17.98 L4.96,20.45 L3.55,19.04 Z" />
+            </Panel>
+          </Button>
+          <Button Classes="header-icon-btn"
+                  Command="{Binding OpenSettingsCommand}"
+                  ToolTip.Tip="Settings">
+            <PathIcon Width="14"
+                      Height="14"
+                      Data="M19.14,12.94 C19.18,12.64 19.2,12.33 19.2,12 C19.2,11.68 19.18,11.36 19.13,11.06 L21.16,9.48 C21.34,9.34 21.39,9.07 21.28,8.87 L19.36,5.55 C19.24,5.33 18.99,5.26 18.77,5.33 L16.38,6.29 C15.88,5.91 15.35,5.59 14.76,5.35 L14.4,2.81 C14.36,2.57 14.16,2.4 13.92,2.4 L10.08,2.4 C9.84,2.4 9.65,2.57 9.61,2.81 L9.25,5.35 C8.66,5.59 8.12,5.92 7.63,6.29 L5.24,5.33 C5.02,5.25 4.77,5.33 4.65,5.55 L2.74,8.87 C2.62,9.08 2.66,9.34 2.86,9.48 L4.89,11.06 C4.84,11.36 4.8,11.69 4.8,12 C4.8,12.31 4.82,12.64 4.87,12.94 L2.84,14.52 C2.66,14.66 2.61,14.93 2.72,15.13 L4.64,18.45 C4.76,18.67 5.01,18.74 5.23,18.67 L7.62,17.71 C8.12,18.09 8.65,18.41 9.24,18.65 L9.6,21.19 C9.65,21.43 9.84,21.6 10.08,21.6 L13.92,21.6 C14.16,21.6 14.36,21.43 14.39,21.19 L14.75,18.65 C15.34,18.41 15.88,18.09 16.37,17.71 L18.76,18.67 C18.98,18.75 19.23,18.67 19.35,18.45 L21.27,15.13 C21.39,14.91 21.34,14.66 21.15,14.52 L19.14,12.94 Z M12,15.6 C10.02,15.6 8.4,13.98 8.4,12 C8.4,10.02 10.02,8.4 12,8.4 C13.98,8.4 15.6,10.02 15.6,12 C15.6,13.98 13.98,15.6 12,15.6 Z" />
+          </Button>
         </StackPanel>
       </Grid>
     </Border>
-      <!-- Thin global activity progress strip along bottom of title bar -->
-      <ProgressBar IsIndeterminate="True"
-                   IsVisible="{Binding IsAnyBusy}"
-                   Height="2"
-                   MinHeight="2"
-                   VerticalAlignment="Bottom"
-                   Background="Transparent"
-                   BorderThickness="0"
-                   IsHitTestVisible="False" />
     </Grid>
 
     <!-- ROW 1: MAIN WORKSPACE (LEFT WORKTREES SIDEBAR + RIGHT WORKTREE CONTENT) -->
     <Grid Grid.Row="1" ColumnDefinitions="310,Auto,*">
 
-      <!-- LEFT SIDEBAR: OPEN WORKTREES + LOCAL BRANCHES -->
+      <!-- LEFT SIDEBAR: REPOSITORY ACTIONS, OPEN WORKTREES, LOCAL & REMOTE BRANCHES -->
       <Border Grid.Column="0"
               Background="{DynamicResource SidebarBackgroundBrush}">
-        <Grid Margin="10,10,6,10">
+        <Grid>
+          <!-- Thin activity progress strip along top of sidebar -->
+          <ProgressBar IsIndeterminate="True"
+                       IsVisible="{Binding IsAnyBusy}"
+                       Height="2"
+                       MinHeight="2"
+                       VerticalAlignment="Top"
+                       Background="Transparent"
+                       BorderThickness="0"
+                       IsHitTestVisible="False" />
+
+          <Grid Margin="10,10,6,10">
           <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="1.15*" MinHeight="110" />
             <RowDefinition Height="Auto" />
@@ -208,15 +199,54 @@
             <RowDefinition Height="0.9*" MinHeight="90" />
           </Grid.RowDefinitions>
 
+          <!-- Repository Actions (Fetch & Refresh) -->
+          <Grid Grid.Row="0"
+                ColumnDefinitions="*,*"
+                ColumnSpacing="6"
+                Margin="0,0,0,8">
+            <Button Grid.Column="0"
+                    HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Center"
+                    IsEnabled="{Binding HasRepositories}"
+                    Padding="8,4"
+                    FontSize="11.5"
+                    Command="{Binding FetchActiveRepositoryCommand}"
+                    ToolTip.Tip="Fetch updates from all remotes (git fetch --all --prune)">
+              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <PathIcon Width="13"
+                          Height="13"
+                          VerticalAlignment="Center"
+                          Data="M19.35,10.04 C18.67,6.59 15.64,4 12,4 C9.11,4 6.6,5.64 5.35,8.04 C2.34,8.36 0,10.91 0,14 C0,17.31 2.69,20 6,20 L19,20 C21.76,20 24,17.76 24,15 C24,12.36 21.95,10.22 19.35,10.04 Z M17,13 L12,18 L7,13 L10,13 L10,9 L14,9 L14,13 Z" />
+                <TextBlock Text="{Binding FetchButtonLabel}" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+            <Button Grid.Column="1"
+                    HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Center"
+                    IsEnabled="{Binding HasRepositories}"
+                    Padding="8,4"
+                    FontSize="11.5"
+                    Command="{Binding RefreshCommand}"
+                    ToolTip.Tip="Refresh repository status and worktrees (F5 / Ctrl+R)">
+              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <PathIcon Width="13"
+                          Height="13"
+                          VerticalAlignment="Center"
+                          Data="M17.65,6.35 C16.2,4.9 14.21,4 12,4 C7.58,4 4.01,7.58 4.01,12 C4.01,16.42 7.58,20 12,20 C15.73,20 18.84,17.45 19.73,14 L17.65,14 C16.83,16.33 14.61,18 12,18 C8.69,18 6,15.31 6,12 C6,8.69 8.69,6 12,6 C13.66,6 15.14,6.69 16.22,7.78 L13,11 L20,11 L20,4 Z" />
+                <TextBlock Text="Refresh" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+          </Grid>
+
           <!-- Shared Search Input -->
-          <TextBox Grid.Row="0"
+          <TextBox Grid.Row="1"
                    Text="{Binding SearchQuery, Mode=TwoWay}"
                    PlaceholderText="Filter worktrees or branches..."
                    FontSize="12"
                    Margin="0,0,0,10" />
 
           <!-- TOP SECTION: WORKTREES (main — branch, wt1 — branch1) -->
-          <Grid Grid.Row="1" RowDefinitions="Auto,*" RowSpacing="7">
+          <Grid Grid.Row="2" RowDefinitions="Auto,*" RowSpacing="7">
 
             <!-- Worktrees Header -->
             <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="6">
@@ -392,13 +422,13 @@
           </Grid>
 
           <!-- Horizontal Splitter between Worktrees and Local Branches -->
-          <GridSplitter Grid.Row="2"
+          <GridSplitter Grid.Row="3"
                         Height="10"
                         ResizeDirection="Rows"
                         Background="Transparent" />
 
           <!-- BOTTOM SECTION: LOCAL BRANCHES -->
-          <Grid Grid.Row="3" RowDefinitions="Auto,*" RowSpacing="6">
+          <Grid Grid.Row="4" RowDefinitions="Auto,*" RowSpacing="6">
             <Border Grid.Row="0"
                     BorderBrush="{DynamicResource SubtleBorderBrush}"
                     BorderThickness="0,1,0,0"
@@ -557,13 +587,13 @@
           </Grid>
 
           <!-- Horizontal Splitter between Local Branches and Remote Branches -->
-          <GridSplitter Grid.Row="4"
+          <GridSplitter Grid.Row="5"
                         Height="10"
                         ResizeDirection="Rows"
                         Background="Transparent" />
 
           <!-- THIRD SECTION: REMOTE BRANCHES -->
-          <Grid Grid.Row="5" RowDefinitions="Auto,*" RowSpacing="6">
+          <Grid Grid.Row="6" RowDefinitions="Auto,*" RowSpacing="6">
             <Border Grid.Row="0"
                     BorderBrush="{DynamicResource SubtleBorderBrush}"
                     BorderThickness="0,1,0,0"
@@ -732,6 +762,7 @@
                 </TreeView>
               </Grid>
             </Grid>
+          </Grid>
           </Grid>
         </Grid>
       </Border>

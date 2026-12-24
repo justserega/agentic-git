@@ -60,7 +60,6 @@
           <SolidColorBrush x:Key="TableRowBorderBrush" Color="#EDF1F7" />
           <SolidColorBrush x:Key="TableRowHoverBgBrush" Color="#F1F5F9" />
           <SolidColorBrush x:Key="TableRowSelectedBgBrush" Color="#DBEAFE" />
-          <SolidColorBrush x:Key="CaptionHoverBgBrush" Color="#DCE3EC" />
           <SolidColorBrush x:Key="IncomingPillBgBrush" Color="#E0F2FE" />
           <SolidColorBrush x:Key="IncomingPillFgBrush" Color="#0369A1" />
           <SolidColorBrush x:Key="IncomingRowBgBrush" Color="#F5FAFF" />
@@ -117,7 +116,6 @@
           <SolidColorBrush x:Key="TableRowBorderBrush" Color="#232936" />
           <SolidColorBrush x:Key="TableRowHoverBgBrush" Color="#1F2633" />
           <SolidColorBrush x:Key="TableRowSelectedBgBrush" Color="#1D3252" />
-          <SolidColorBrush x:Key="CaptionHoverBgBrush" Color="#262D3B" />
           <SolidColorBrush x:Key="IncomingPillBgBrush" Color="#16324A" />
           <SolidColorBrush x:Key="IncomingPillFgBrush" Color="#38BDF8" />
           <SolidColorBrush x:Key="IncomingRowBgBrush" Color="#122030" />
@@ -487,30 +485,6 @@
       </Setter>
     </Style>
 
-    <!-- Custom Window Caption Buttons -->
-    <Style Selector="Button.caption-btn">
-      <Setter Property="Width" Value="44" />
-      <Setter Property="Height" Value="38" />
-      <Setter Property="Padding" Value="0" />
-      <Setter Property="CornerRadius" Value="0" />
-      <Setter Property="BorderThickness" Value="0" />
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
-      <Setter Property="HorizontalContentAlignment" Value="Center" />
-      <Setter Property="VerticalContentAlignment" Value="Center" />
-      <Setter Property="FontSize" Value="12" />
-    </Style>
-
-    <Style Selector="Button.caption-btn:pointerover /template/ ContentPresenter">
-      <Setter Property="Background" Value="{DynamicResource CaptionHoverBgBrush}" />
-      <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
-    </Style>
-
-    <Style Selector="Button.caption-btn.close:pointerover /template/ ContentPresenter">
-      <Setter Property="Background" Value="#E81123" />
-      <Setter Property="Foreground" Value="#FFFFFF" />
-    </Style>
-
     <!-- Compact Icon Buttons (Terminal, Explorer, VS Code, Actions) -->
     <Style Selector="Button.icon-btn">
       <Setter Property="Width" Value="30" />
@@ -518,6 +492,32 @@
       <Setter Property="Padding" Value="0" />
       <Setter Property="HorizontalContentAlignment" Value="Center" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+
+    <!-- Borderless Header Icon Buttons (Theme, Settings) -->
+    <Style Selector="Button.header-icon-btn">
+      <Setter Property="Width" Value="28" />
+      <Setter Property="Height" Value="28" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="5" />
+      <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+
+    <Style Selector="Button.header-icon-btn:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource TableRowHoverBgBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
+
+    <Style Selector="Button.header-icon-btn:pressed /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource TableRowSelectedBgBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+      <Setter Property="BorderBrush" Value="Transparent" />
     </Style>
 
     <!-- Compact Context Menus & MenuFlyouts matching app typography -->

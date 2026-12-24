@@ -13,15 +13,21 @@ public sealed partial class ConfirmActionWindow : Window
 
         if (OperatingSystem.IsMacOS())
         {
-            WindowDecorations = WindowDecorations.Full;
-            ExtendClientAreaToDecorationsHint = true;
             ExtendClientAreaTitleBarHeightHint = 40;
             TitleBarHost.Height = 40;
-            CloseCaptionButton.IsVisible = false;
             TitleBarHost.Padding = new Thickness(84, 0, 14, 0);
         }
 
         Opened += OnWindowOpened;
+        Closing += OnWindowClosing;
+    }
+
+    private void OnWindowClosing(object? sender, WindowClosingEventArgs e)
+    {
+        if (DataContext is ConfirmActionViewModel { IsSubmitting: true })
+        {
+            e.Cancel = true;
+        }
     }
 
     private void OnWindowOpened(object? sender, EventArgs e)
