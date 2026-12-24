@@ -56,6 +56,9 @@ if [[ -n "$VTOOL" ]]; then
   if [[ -n "$SDK_VER" ]]; then
     "$VTOOL" -set-build-version macos 12.0 "$SDK_VER" -replace \
       -output "$PUBLISH_DIR/Agit" "$PUBLISH_DIR/Agit"
+    # Re-apply ad-hoc signature invalidated by vtool; required by Apple Silicon AMFI.
+    codesign --force --sign - "$PUBLISH_DIR/Agit"
+    codesign --verify --strict "$PUBLISH_DIR/Agit"
   fi
 fi
 
