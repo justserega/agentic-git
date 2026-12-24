@@ -10,7 +10,7 @@
     <RootNamespace>Agit</RootNamespace>
     <Product>Agit</Product>
     <Description>Agentic Git Worktree Client</Description>
-    <Version>0.1.1</Version>
+    <Version>0.1.2</Version>
   </PropertyGroup>
 
   <ItemGroup>
